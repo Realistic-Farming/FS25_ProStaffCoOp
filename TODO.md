@@ -47,3 +47,10 @@
 - [~] In game (owed): TESTING row.
 - [ ] Known limit: if Time Guard is removed and later reinstalled, the months the fallback settled may be settled again by Time Guard's saved cursor (suspected, not tested).
 - [ ] Not in this change: the rebate size and payback (balance), settings not saved (PS-T1), inert perks.
+
+## 2026-12-11: admin settings and membership in the own save (D1, D2)
+
+- [x] `_serializeSettings` / `_applySettings`; ledger module `ProStaffCoOp_Settings`; `<settings>` in the own file; `membershipActive` in the own file. Bar `ps_own_file_test.lua`; battery `tools/test/mutate_ps_own_file.py`.
+- [~] In game (owed): set Level Base Cost to 500, save, reload, with and without StateLedger.
+- [ ] Gap: a client does not receive the settings (the hub never calls `onChange` for a selfPersisted module there).
+- [ ] Gap: the own file is skipped while StateLedger is present (the migration rule), so removing StateLedger still loses it.

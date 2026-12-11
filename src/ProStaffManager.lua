@@ -14,6 +14,30 @@
 ProStaffManager = ProStaffManager or {}
 local ProStaffManager_mt = Class(ProStaffManager)
 
+-- The five admin settings, their defaults and the ranges the hub registers them with.
+ProStaffManager.SETTING_RANGES = {
+    baseCost    = { min = 50, max = 2000 },
+    agronomyFee = { min = 0,  max = 10000 },
+}
+ProStaffManager.SETTINGS_LEDGER_MODULE = "ProStaffCoOp_Settings"
+
+local function clampInt(v, range, default)
+    v = tonumber(v)
+    if v == nil or v ~= v then return default end
+    v = math.floor(v + 0.5)
+    return math.max(range.min, math.min(range.max, v))
+end
+
+function ProStaffManager.defaultSettings()
+    return {
+        enabled = true,
+        baseCost = ProStaffConstants.DEFAULT_BASE_COST,
+        subscriptionFeeEnabled = false,
+        agronomyFee = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
+        experimentalSystems = false,
+    }
+end
+
 function ProStaffManager.new()
     local self = setmetatable({}, ProStaffManager_mt)
     self.farms = {}          -- farmId -> { level, investmentTotal, levelHistory, membershipActive }
@@ -22,15 +46,9 @@ function ProStaffManager.new()
     self.clockBound = false
     self.clockFallbackBound = false   -- subscribed to the game's own PERIOD_CHANGED
     self.clockSource = "none"          -- none | timeguard | calendar
-    self.settings = {
-        enabled = true,
-        baseCost = ProStaffConstants.DEFAULT_BASE_COST,
-        subscriptionFeeEnabled = false,
-        agronomyFee = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
-        -- Release-gate opt-in (default false). Orthogonal to difficulty: the
-        -- experimental lock set is off unless the player turns this on. See ReleaseGate.lua.
-        experimentalSystems = false,
-    }
+    -- Release-gate opt-in (experimentalSystems, default false) is orthogonal to difficulty:
+    -- the experimental lock set is off unless the player turns this on. See ReleaseGate.lua.
+    self.settings = ProStaffManager.defaultSettings()
     -- Disease-flush (C2): per-farm concurrent-invocation guard (a transient flag,
     -- set on entry, cleared on resolution) + the NetworkSync action bind flag.
     self.flushGuard = {}
@@ -206,6 +224,8 @@ end
 -- Server-side actual purchase: validate funds, debit, level up, audit, sync.
 function ProStaffManager:_doPurchase(farmId)
     if not self:_isServer() then return false end
+    -- The server's own switch: a client's copy of the setting is its default.
+    if not self.settings.enabled then return false end
     local rec = self:_getFarmRecord(farmId)
     if rec.level >= ProStaffConstants.MAX_LEVEL then return false end
 
@@ -359,7 +379,7 @@ function ProStaffManager:onFallbackPeriod()
 end
 
 function ProStaffManager:_settleAgronomyFee(sctx)
-    if not self:_isServer() or not self.settings.subscriptionFeeEnabled then return end
+    if not self:_isServer() or not self.settings.enabled or not self.settings.subscriptionFeeEnabled then return end
     local n = (sctx and sctx.boundariesCrossed) or 1
     for farmId, rec in pairs(self.farms) do
         if rec.level >= ProStaffConstants.FLAGS.hasForecastAccess then
@@ -402,6 +422,12 @@ function ProStaffManager:_bindBedrock()
         ledger:registerModule(ProStaffConstants.LEDGER_STATE, {
             serialize   = function() return self:_serialize() end,
             deserialize = function(data) self:_deserialize(data) end,
+        })
+        -- The admin settings: a module of their own, so the farm payload keeps its shape
+        -- (an older build reads every key of ProStaffCoOp_State as a farm id).
+        ledger:registerModule(ProStaffManager.SETTINGS_LEDGER_MODULE, {
+            serialize   = function() return self:_serializeSettings() end,
+            deserialize = function(data) self:_applySettings(data) end,
         })
         bound = true
     end
@@ -449,22 +475,26 @@ function ProStaffManager:_bindBedrock()
     if hub ~= nil then
         hub:registerModule("ProStaffCoOp", {
             selfPersisted = true,
+            -- The hub does not restore a selfPersisted module: it shows the value this mod loaded.
+            read = function(key) return self.settings[key] end,
             adminSettings = {
                 { id = "enabled", type = "bool", default = true, adminOnly = true, label = "Pro Staff Co-Op Enabled" },
-                { id = "baseCost", type = "int", default = 260, min = 50, max = 2000, adminOnly = true,
+                { id = "baseCost", type = "int", default = ProStaffConstants.DEFAULT_BASE_COST,
+                  min = ProStaffManager.SETTING_RANGES.baseCost.min, max = ProStaffManager.SETTING_RANGES.baseCost.max, adminOnly = true,
                   label = "Level Base Cost" },
                 { id = "subscriptionFeeEnabled", type = "bool", default = false, adminOnly = true,
                   label = "Agronomy Report Sub Fee" },
-                { id = "agronomyFee", type = "int", default = 800, min = 0, max = 10000, adminOnly = true,
+                { id = "agronomyFee", type = "int", default = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
+                  min = ProStaffManager.SETTING_RANGES.agronomyFee.min, max = ProStaffManager.SETTING_RANGES.agronomyFee.max, adminOnly = true,
                   label = "Agronomy Fee (per month)" },
                 { id = "experimentalSystems", type = "bool", default = false, adminOnly = true,
                   label = "Experimental Systems" },
             },
             onChange = function(key, value)
                 if key == "enabled" then self.settings.enabled = value ~= false
-                elseif key == "baseCost" then self.settings.baseCost = value
+                elseif key == "baseCost" then self.settings.baseCost = clampInt(value, ProStaffManager.SETTING_RANGES.baseCost, self.settings.baseCost)
                 elseif key == "subscriptionFeeEnabled" then self.settings.subscriptionFeeEnabled = value ~= false
-                elseif key == "agronomyFee" then self.settings.agronomyFee = value
+                elseif key == "agronomyFee" then self.settings.agronomyFee = clampInt(value, ProStaffManager.SETTING_RANGES.agronomyFee, self.settings.agronomyFee)
                 elseif key == "experimentalSystems" then self.settings.experimentalSystems = value ~= false end
             end,
         })
@@ -494,6 +524,34 @@ function ProStaffManager:_deserialize(data)
         self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
                                membershipActive = s.membershipActive ~= false, levelHistory = {} }
     end
+end
+
+-- The admin settings as a plain table (ledger module and own file carry the same view).
+function ProStaffManager:_serializeSettings()
+    local s = self.settings
+    return { enabled = s.enabled ~= false, baseCost = s.baseCost,
+             subscriptionFeeEnabled = s.subscriptionFeeEnabled == true,
+             agronomyFee = s.agronomyFee, experimentalSystems = s.experimentalSystems == true }
+end
+
+-- Apply a saved settings table. Nothing saved (an old save, or a ledger with no block) means
+-- the defaults: the manager is built once per process, so the previous save's values must not
+-- carry over. A value out of range loads at the nearest limit.
+function ProStaffManager:_applySettings(data)
+    local d = ProStaffManager.defaultSettings()
+    local new = d
+    if type(data) == "table" then
+        local R = ProStaffManager.SETTING_RANGES
+        new = {
+            enabled = data.enabled ~= false,
+            baseCost = clampInt(data.baseCost, R.baseCost, d.baseCost),
+            subscriptionFeeEnabled = data.subscriptionFeeEnabled == true,
+            agronomyFee = clampInt(data.agronomyFee, R.agronomyFee, d.agronomyFee),
+            experimentalSystems = data.experimentalSystems == true,
+        }
+    end
+    -- In place: whoever holds self.settings keeps the live table.
+    for k, v in pairs(new) do self.settings[k] = v end
 end
 
 function ProStaffManager:_onWriteState()
@@ -537,13 +595,21 @@ function ProStaffManager:_saveOwnFile()
         xml:setInt(key .. "#id", tonumber(farmId) or 0)
         xml:setInt(key .. "#level", rec.level or 0)
         xml:setInt(key .. "#investment", math.floor(rec.investmentTotal or 0))
+        xml:setBool(key .. "#membershipActive", rec.membershipActive ~= false)
         i = i + 1
     end
+    local st = self:_serializeSettings()
+    xml:setBool("proStaff.settings#enabled", st.enabled)
+    xml:setInt("proStaff.settings#baseCost", st.baseCost)
+    xml:setBool("proStaff.settings#subscriptionFeeEnabled", st.subscriptionFeeEnabled)
+    xml:setInt("proStaff.settings#agronomyFee", st.agronomyFee)
+    xml:setBool("proStaff.settings#experimentalSystems", st.experimentalSystems)
     xml:save()
     xml:delete()
 end
 
 function ProStaffManager:_loadOwnFile()
+    self:_applySettings(nil)   -- no file, or a file with no settings element: the defaults
     local path = self:_savePath()
     if path == nil then return end
     local ok, xml = pcall(XMLFile.loadIfExists, "ps_SaveXML", path, "proStaff")
@@ -557,9 +623,18 @@ function ProStaffManager:_loadOwnFile()
             if id ~= nil then
                 self.farms[id] = { level = xml:getInt(key .. "#level", 0),
                                    investmentTotal = xml:getInt(key .. "#investment", 0),
-                                   membershipActive = true, levelHistory = {} }
+                                   membershipActive = xml:getBool(key .. "#membershipActive", true), levelHistory = {} }
             end
         end)
+        if xml:hasProperty("proStaff.settings#enabled") then
+            self:_applySettings({
+                enabled = xml:getBool("proStaff.settings#enabled", true),
+                baseCost = xml:getInt("proStaff.settings#baseCost", nil),
+                subscriptionFeeEnabled = xml:getBool("proStaff.settings#subscriptionFeeEnabled", false),
+                agronomyFee = xml:getInt("proStaff.settings#agronomyFee", nil),
+                experimentalSystems = xml:getBool("proStaff.settings#experimentalSystems", false),
+            })
+        end
     end)
     if not iterOk then
         PSLogger.warning("XML iterate failed for %s: %s", path, tostring(iterErr))

@@ -40,6 +40,7 @@ hasForecastAccess / hasMarketIntel / hasPredictiveControl / hasEarlyWarning
 - **StateLedger** — per-farm level + investment state (own-XML fallback `FS25_ProStaffCoOp.xml` when absent).
 - **NetworkSync** — level sync to clients plus the sanctioned client-to-server purchase action.
 - **SettingsHub** — four admin settings (enable, level base cost, subscription fee, agronomy fee).
+- **Saved settings.** The five admin values (the four above and Experimental Systems) are saved with the save game, in the own file and in the StateLedger module `ProStaffCoOp_Settings`, and a Co-Op that is switched off charges no agronomy fee and sells no level on the server.
 
 ## Notes
 

@@ -45,3 +45,9 @@
 
 - [x] With no Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the game's own PERIOD_CHANGED message, one settle per game month crossed. A Time Guard that arrives later takes over. `proStaffStatus` shows `clock=timeguard|calendar`.
 - [ ] Waits on the maintainers: whether Time Guard stays a soft dependency (recommended; if it becomes a hard one this fallback is deleted), and the rebate amount and level prices (balance, proposal on the repo).
+
+## 2026-12-11: the own save keeps the admin settings and farm membership (persistence inventory D1, D2)
+
+- [x] The five admin settings are saved: a `<settings>` element in the own file and a StateLedger module `ProStaffCoOp_Settings` (the farm payload keeps its shape). Out-of-range values load at the limit; a save with none loads the defaults. The hub shows the loaded value (`read`). A Co-Op that is switched off charges no agronomy fee and sells no level on the server.
+- [x] The own file now carries `membershipActive`, as the ledger block does.
+- [ ] Not in this change: a client still runs with the default settings (prices shown on a client come from the default), and the own file is still written only without StateLedger.
