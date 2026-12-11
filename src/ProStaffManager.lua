@@ -20,6 +20,8 @@ function ProStaffManager.new()
     self.pfActive = false
     self.bedrockBound = false
     self.clockBound = false
+    self.clockFallbackBound = false   -- subscribed to the game's own PERIOD_CHANGED
+    self.clockSource = "none"          -- none | timeguard | calendar
     self.settings = {
         enabled = true,
         baseCost = ProStaffConstants.DEFAULT_BASE_COST,
@@ -68,6 +70,8 @@ function ProStaffManager:onMissionDelete()
         tg:unregisterAccrual("ProStaffCoOp_agronomyFee")
         tg:unregisterAccrual("ProStaffCoOp_fleetRebate")
     end
+    self:_unsubscribeClockFallback()
+    self.clockSource = "none"
     self.bedrockBound = false
     self.clockBound = false
     self.diseaseFlushBound = false
@@ -264,21 +268,94 @@ end
 function ProStaffManager:_subscribeClock()
     if self.clockBound then return end
     local tg = self:_getTimeGuard()
-    if tg == nil or tg.registerAccrual == nil then return end
-
-    -- Agronomy report subscription (difficulty-gated; monthly cadence).
-    tg:registerAccrual("ProStaffCoOp_agronomyFee", {
-        cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
-    })
-    -- L14 fleet rebate (credit), monthly cadence.
-    tg:registerAccrual("ProStaffCoOp_fleetRebate", {
-        cadence = "month", flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
-    })
+    if tg == nil or tg.registerAccrual == nil then
+        self:_subscribeClockFallback()
+        return
+    end
+    -- Time Guard is here (it may arrive after the fallback started): hand over. The
+    -- fallback is released only after both accruals registered, so a failing Time Guard
+    -- leaves the calendar clock running.
+    local okReg = pcall(function()
+        -- Agronomy report subscription (difficulty-gated; monthly cadence).
+        tg:registerAccrual("ProStaffCoOp_agronomyFee", {
+            cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
+        })
+        -- L14 fleet rebate (credit), monthly cadence.
+        tg:registerAccrual("ProStaffCoOp_fleetRebate", {
+            cadence = "month", flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
+        })
+    end)
+    if not okReg then
+        self:_subscribeClockFallback()
+        return
+    end
+    self:_unsubscribeClockFallback()
     self.clockBound = true
+    self.clockSource = "timeguard"
+end
+
+-- Without Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the
+-- game's own PERIOD_CHANGED message (the one Time Guard relays), one settle for every
+-- game month crossed. Retried every frame while Time Guard is absent, so a Time Guard
+-- that comes up later takes over. Differences from Time Guard, on purpose: it keeps no
+-- "first period" skip (it has no saved settle counter to know the period was partial;
+-- a farm holds its level at the boundary or does not), and a month crossed while the
+-- game was not running is not back-billed. Idempotent.
+function ProStaffManager:_subscribeClockFallback()
+    if self.clockFallbackBound then return end
+    if g_messageCenter == nil or MessageType == nil or MessageType.PERIOD_CHANGED == nil then return end
+    g_messageCenter:subscribe(MessageType.PERIOD_CHANGED, self.onFallbackPeriod, self)
+    self.clockFallbackBound = true
+    self.clockSource = "calendar"
+    self._fallbackLastPeriod = nil
+    PSLogger.info("Time Guard not found: the monthly fee and fleet rebate settle from the game calendar")
+end
+
+--- Returns true when a fallback subscription was removed.
+function ProStaffManager:_unsubscribeClockFallback()
+    if not self.clockFallbackBound then return false end
+    if g_messageCenter ~= nil and MessageType ~= nil then
+        pcall(function() g_messageCenter:unsubscribe(MessageType.PERIOD_CHANGED, self) end)
+    end
+    self.clockFallbackBound = false
+    self._fallbackLastPeriod = nil
+    self._fallbackLastDpp = nil
+    self.clockSource = "none"
+    return true
+end
+
+--- Index of the game month the calendar is in (monotonic; days per month from the game).
+function ProStaffManager:_fallbackPeriodIndex()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env == nil then return nil end
+    local day = env.currentMonotonicDay or env.currentDay
+    if type(day) ~= "number" then return nil end
+    local dpp = tonumber(env.daysPerPeriod)
+    -- No usable month length: no month index, so each message counts as one month.
+    -- (Reading a missing length as 1 would count every day as a month.)
+    if dpp == nil or dpp ~= dpp or dpp < 1 then return nil, nil end
+    return math.floor((day - 1) / dpp), dpp
+end
+
+function ProStaffManager:onFallbackPeriod()
+    if not self:_isServer() then return end
+    local index, dpp = self:_fallbackPeriodIndex()
+    local crossed = 1
+    -- The month index is comparable only at the same month length: a changed length
+    -- restarts the count (one month for this message).
+    if index ~= nil and self._fallbackLastPeriod ~= nil and self._fallbackLastDpp == dpp
+       and index > self._fallbackLastPeriod then
+        crossed = index - self._fallbackLastPeriod
+    end
+    self._fallbackLastPeriod = index
+    self._fallbackLastDpp = dpp
+    local sctx = { boundariesCrossed = crossed, cadence = "month" }
+    self:_settleAgronomyFee(sctx)
+    self:_settleFleetRebate(sctx)
 end
 
 function ProStaffManager:_settleAgronomyFee(sctx)
@@ -512,6 +589,9 @@ function ProStaffManager:consoleCommandStatus()
     table.insert(lines, string.format("ProStaff: %s, pfActive=%s, farms=%d, baseCost=%d, bedrock=%s",
         self.settings.enabled and "enabled" or "disabled", tostring(self.pfActive),
         self:_countFarms(), self.settings.baseCost, tostring(self.bedrockBound)))
+    -- Theme 1: say where the monthly fee and rebate clock comes from (timeguard | calendar | none).
+    table.insert(lines, string.format("  clock=%s%s", tostring(self.clockSource or "none"),
+        self.clockSource == "calendar" and " (no Time Guard: game calendar message)" or ""))
     for farmId, rec in pairs(self.farms) do
         local nextCost = self:getNextLevelCost(farmId)
         table.insert(lines, string.format("  farm %s: L%d (%s), invested=%d, next=%s",

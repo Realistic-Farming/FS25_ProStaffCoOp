@@ -40,3 +40,10 @@
 
 - [x] The side info boxes start clear of the selected tab; text bodies 352 and 348 px wide, so line length and the right edge are unchanged; byte-same in all ten door mods.
 - [~] In game (owed): TESTING row 449.
+
+## 2026-12-10: a clock without Time Guard (PS-E6)
+
+- [x] `_subscribeClock` falls back to `g_messageCenter` PERIOD_CHANGED (`_subscribeClockFallback`); hand-over to Time Guard registers the two accruals. Bar `ps_clock_fallback_test.lua`; battery `tools/test/mutate_ps_clock.py`.
+- [~] In game (owed): TESTING row.
+- [ ] Known limit: if Time Guard is removed and later reinstalled, the months the fallback settled may be settled again by Time Guard's saved cursor (suspected, not tested).
+- [ ] Not in this change: the rebate size and payback (balance), settings not saved (PS-T1), inert perks.
