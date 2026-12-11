@@ -527,11 +527,16 @@ function ProStaffManager:_deserialize(data)
 end
 
 -- The admin settings as a plain table (ledger module and own file carry the same view).
+-- Clamped as a load clamps, so an out-of-range or nil value (a console write) cannot make
+-- the own-file write throw and skip the farm records.
 function ProStaffManager:_serializeSettings()
     local s = self.settings
-    return { enabled = s.enabled ~= false, baseCost = s.baseCost,
+    local d = ProStaffManager.defaultSettings()
+    local R = ProStaffManager.SETTING_RANGES
+    return { enabled = s.enabled ~= false, baseCost = clampInt(s.baseCost, R.baseCost, d.baseCost),
              subscriptionFeeEnabled = s.subscriptionFeeEnabled == true,
-             agronomyFee = s.agronomyFee, experimentalSystems = s.experimentalSystems == true }
+             agronomyFee = clampInt(s.agronomyFee, R.agronomyFee, d.agronomyFee),
+             experimentalSystems = s.experimentalSystems == true }
 end
 
 -- Apply a saved settings table. Nothing saved (an old save, or a ledger with no block) means

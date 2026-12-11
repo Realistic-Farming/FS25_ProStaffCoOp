@@ -257,3 +257,15 @@ isServer = false
 h:save()
 isServer = true
 T.eq("H1 a client writes no file", files[p], nil)
+
+-- I: a value outside the range cannot stop the own-file write, and is saved clamped
+files = {}
+newWorld(false)
+local i = load()
+i.farms[1] = { level = 3, investmentTotal = 10, levelHistory = {}, membershipActive = true }
+i.settings.baseCost = nil
+i.settings.agronomyFee = 50000
+T.ok("I1 the save does not throw on a nil price", pcall(function() i:save() end))
+T.ok("I2 the farm record is still written", files[p] ~= nil and files[p]["proStaff.farm(0)#level"] == 3)
+T.eq("I3 a nil price is saved as the default", files[p] and files[p]["proStaff.settings#baseCost"], 260)
+T.eq("I4 a fee of 50000 is saved as 10000", files[p] and files[p]["proStaff.settings#agronomyFee"], 10000)
