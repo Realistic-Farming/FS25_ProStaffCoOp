@@ -54,6 +54,6 @@
 
 ## 2026-12-12: the monthly fee and fleet rebate follow the farm's level (PS-T4)
 
-- [x] `_settleAgronomyFee` and `_settleFleetRebate` read `_farmLevel(farmId)`, so a Co-Op switched off or a farm that left it pays no fee and gets no rebate. Bar `ps_settle_farm_level_test.lua`; battery `tools/test/mutate_ps_settle_level.py` (14 of 14 killed).
+- [x] `_settleAgronomyFee` and `_settleFleetRebate` read `_farmLevel(farmId)`, so a Co-Op switched off or a farm that left it pays no fee and gets no rebate. Bar `ps_settle_farm_level_test.lua`; battery `tools/test/mutate_ps_settle_level.py` (16 of 16 killed).
 - [~] In game (owed): TESTING row.
 - [ ] Not in this change: a console command with no farm on a dedicated server (PS-T5), level prices.
