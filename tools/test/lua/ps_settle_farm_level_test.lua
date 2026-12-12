@@ -97,3 +97,10 @@ month()
 env.currentMonotonicDay = 61
 T.eq("F1 a multi-month settle leaves a non-member at zero", moneyFor(1), 0)
 T.eq("F2 a multi-month settle pays the member for every month", moneyFor(2), 4 * (REBATE - FEE))
+
+-- G: a record under id 0 is not read as the local farm (the getters turn 0 into the local farm)
+m = newMgr({ [1] = { level = 14 } })
+m.farms[0] = { level = 14, investmentTotal = 0, levelHistory = {}, membershipActive = true }
+month()
+T.eq("G1 [reached: farm 1 settled] the member farm settles", moneyFor(1), REBATE - FEE)
+T.eq("G2 a record under id 0 moves no money", select(2, moneyFor(0)), 0)
