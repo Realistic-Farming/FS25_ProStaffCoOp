@@ -51,3 +51,9 @@
 - [x] The five admin settings are saved: a `<settings>` element in the own file and a StateLedger module `ProStaffCoOp_Settings` (the farm payload keeps its shape). Out-of-range values load at the limit; a save with none loads the defaults. The hub shows the loaded value (`read`). A Co-Op that is switched off charges no agronomy fee and sells no level on the server.
 - [x] The own file now carries `membershipActive`, as the ledger block does.
 - [ ] Not in this change: a client still runs with the default settings (prices shown on a client come from the default), and the own file is still written only without StateLedger.
+
+## 2026-12-12: the monthly fee and fleet rebate follow the farm's level (PS-T4)
+
+- [x] `_settleAgronomyFee` and `_settleFleetRebate` read `_farmLevel(farmId)`, so a Co-Op switched off or a farm that left it pays no fee and gets no rebate. Bar `ps_settle_farm_level_test.lua`; battery `tools/test/mutate_ps_settle_level.py` (14 of 14 killed).
+- [~] In game (owed): TESTING row.
+- [ ] Not in this change: a console command with no farm on a dedicated server (PS-T5), level prices.

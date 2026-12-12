@@ -381,8 +381,9 @@ end
 function ProStaffManager:_settleAgronomyFee(sctx)
     if not self:_isServer() or not self.settings.enabled or not self.settings.subscriptionFeeEnabled then return end
     local n = (sctx and sctx.boundariesCrossed) or 1
-    for farmId, rec in pairs(self.farms) do
-        if rec.level >= ProStaffConstants.FLAGS.hasForecastAccess then
+    for farmId in pairs(self.farms) do
+        -- _farmLevel honours the admin switch and the farm's membership (both give 0)
+        if self:_farmLevel(farmId) >= ProStaffConstants.FLAGS.hasForecastAccess then
             local fee = self.settings.agronomyFee * n
             pcall(function() g_currentMission:addMoney(-fee, farmId, MoneyType.OTHER, true, true) end)
             self:_taxAudit(farmId, -fee, ProStaffConstants.AGRONOMY_FEE.LABEL)
@@ -393,8 +394,9 @@ end
 function ProStaffManager:_settleFleetRebate(sctx)
     if not self:_isServer() then return end
     local n = (sctx and sctx.boundariesCrossed) or 1
-    for farmId, rec in pairs(self.farms) do
-        if rec.level >= 14 then
+    for farmId in pairs(self.farms) do
+        -- _farmLevel honours the admin switch and the farm's membership (both give 0)
+        if self:_farmLevel(farmId) >= 14 then
             local credit = ProStaffConstants.L14_FLEET_REBATE * n
             pcall(function() g_currentMission:addMoney(credit, farmId, MoneyType.OTHER, true, true) end)
             self:_taxAudit(farmId, credit, ProStaffConstants.LABELS.FLEET_REBATE)

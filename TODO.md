@@ -54,3 +54,9 @@
 - [~] In game (owed): set Level Base Cost to 500, save, reload, with and without StateLedger.
 - [ ] Gap: a client does not receive the settings (the hub never calls `onChange` for a selfPersisted module there).
 - [ ] Gap: the own file is skipped while StateLedger is present (the migration rule), so removing StateLedger still loses it.
+
+## 2026-12-12: the monthly fee and fleet rebate follow the farm's level (PS-T4)
+
+- [x] Both settle functions use `_farmLevel`, which gives 0 when the Co-Op is off or the farm left it.
+- [~] Owed: in game, a farm at level 14 with the Co-Op off across a month change.
+- [ ] Known gap (PS-T5): `_resolveFarm(nil)` is nil on a dedicated server and `_getFarmRecord(nil)` would write `farms[nil]`.
