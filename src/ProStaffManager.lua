@@ -14,21 +14,41 @@
 ProStaffManager = ProStaffManager or {}
 local ProStaffManager_mt = Class(ProStaffManager)
 
+-- The five admin settings, their defaults and the ranges the hub registers them with.
+ProStaffManager.SETTING_RANGES = {
+    baseCost    = { min = 50, max = 2000 },
+    agronomyFee = { min = 0,  max = 10000 },
+}
+ProStaffManager.SETTINGS_LEDGER_MODULE = "ProStaffCoOp_Settings"
+
+local function clampInt(v, range, default)
+    v = tonumber(v)
+    if v == nil or v ~= v then return default end
+    v = math.floor(v + 0.5)
+    return math.max(range.min, math.min(range.max, v))
+end
+
+function ProStaffManager.defaultSettings()
+    return {
+        enabled = true,
+        baseCost = ProStaffConstants.DEFAULT_BASE_COST,
+        subscriptionFeeEnabled = false,
+        agronomyFee = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
+        experimentalSystems = false,
+    }
+end
+
 function ProStaffManager.new()
     local self = setmetatable({}, ProStaffManager_mt)
     self.farms = {}          -- farmId -> { level, investmentTotal, levelHistory, membershipActive }
     self.pfActive = false
     self.bedrockBound = false
     self.clockBound = false
-    self.settings = {
-        enabled = true,
-        baseCost = ProStaffConstants.DEFAULT_BASE_COST,
-        subscriptionFeeEnabled = false,
-        agronomyFee = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
-        -- Release-gate opt-in (default false). Orthogonal to difficulty: the
-        -- experimental lock set is off unless the player turns this on. See ReleaseGate.lua.
-        experimentalSystems = false,
-    }
+    self.clockFallbackBound = false   -- subscribed to the game's own PERIOD_CHANGED
+    self.clockSource = "none"          -- none | timeguard | calendar
+    -- Release-gate opt-in (experimentalSystems, default false) is orthogonal to difficulty:
+    -- the experimental lock set is off unless the player turns this on. See ReleaseGate.lua.
+    self.settings = ProStaffManager.defaultSettings()
     -- Disease-flush (C2): per-farm concurrent-invocation guard (a transient flag,
     -- set on entry, cleared on resolution) + the NetworkSync action bind flag.
     self.flushGuard = {}
@@ -68,6 +88,8 @@ function ProStaffManager:onMissionDelete()
         tg:unregisterAccrual("ProStaffCoOp_agronomyFee")
         tg:unregisterAccrual("ProStaffCoOp_fleetRebate")
     end
+    self:_unsubscribeClockFallback()
+    self.clockSource = "none"
     self.bedrockBound = false
     self.clockBound = false
     self.diseaseFlushBound = false
@@ -202,6 +224,8 @@ end
 -- Server-side actual purchase: validate funds, debit, level up, audit, sync.
 function ProStaffManager:_doPurchase(farmId)
     if not self:_isServer() then return false end
+    -- The server's own switch: a client's copy of the setting is its default.
+    if not self.settings.enabled then return false end
     local rec = self:_getFarmRecord(farmId)
     if rec.level >= ProStaffConstants.MAX_LEVEL then return false end
 
@@ -264,28 +288,103 @@ end
 function ProStaffManager:_subscribeClock()
     if self.clockBound then return end
     local tg = self:_getTimeGuard()
-    if tg == nil or tg.registerAccrual == nil then return end
-
-    -- Agronomy report subscription (difficulty-gated; monthly cadence).
-    tg:registerAccrual("ProStaffCoOp_agronomyFee", {
-        cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
-    })
-    -- L14 fleet rebate (credit), monthly cadence.
-    tg:registerAccrual("ProStaffCoOp_fleetRebate", {
-        cadence = "month", flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
-    })
+    if tg == nil or tg.registerAccrual == nil then
+        self:_subscribeClockFallback()
+        return
+    end
+    -- Time Guard is here (it may arrive after the fallback started): hand over. The
+    -- fallback is released only after both accruals registered, so a failing Time Guard
+    -- leaves the calendar clock running.
+    local okReg = pcall(function()
+        -- Agronomy report subscription (difficulty-gated; monthly cadence).
+        tg:registerAccrual("ProStaffCoOp_agronomyFee", {
+            cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
+        })
+        -- L14 fleet rebate (credit), monthly cadence.
+        tg:registerAccrual("ProStaffCoOp_fleetRebate", {
+            cadence = "month", flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
+        })
+    end)
+    if not okReg then
+        self:_subscribeClockFallback()
+        return
+    end
+    self:_unsubscribeClockFallback()
     self.clockBound = true
+    self.clockSource = "timeguard"
+end
+
+-- Without Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the
+-- game's own PERIOD_CHANGED message (the one Time Guard relays), one settle for every
+-- game month crossed. Retried every frame while Time Guard is absent, so a Time Guard
+-- that comes up later takes over. Differences from Time Guard, on purpose: it keeps no
+-- "first period" skip (it has no saved settle counter to know the period was partial;
+-- a farm holds its level at the boundary or does not), and a month crossed while the
+-- game was not running is not back-billed. Idempotent.
+function ProStaffManager:_subscribeClockFallback()
+    if self.clockFallbackBound then return end
+    if g_messageCenter == nil or MessageType == nil or MessageType.PERIOD_CHANGED == nil then return end
+    g_messageCenter:subscribe(MessageType.PERIOD_CHANGED, self.onFallbackPeriod, self)
+    self.clockFallbackBound = true
+    self.clockSource = "calendar"
+    self._fallbackLastPeriod = nil
+    PSLogger.info("Time Guard not found: the monthly fee and fleet rebate settle from the game calendar")
+end
+
+--- Returns true when a fallback subscription was removed.
+function ProStaffManager:_unsubscribeClockFallback()
+    if not self.clockFallbackBound then return false end
+    if g_messageCenter ~= nil and MessageType ~= nil then
+        pcall(function() g_messageCenter:unsubscribe(MessageType.PERIOD_CHANGED, self) end)
+    end
+    self.clockFallbackBound = false
+    self._fallbackLastPeriod = nil
+    self._fallbackLastDpp = nil
+    self.clockSource = "none"
+    return true
+end
+
+--- Index of the game month the calendar is in (monotonic; days per month from the game).
+function ProStaffManager:_fallbackPeriodIndex()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env == nil then return nil end
+    local day = env.currentMonotonicDay or env.currentDay
+    if type(day) ~= "number" then return nil end
+    local dpp = tonumber(env.daysPerPeriod)
+    -- No usable month length: no month index, so each message counts as one month.
+    -- (Reading a missing length as 1 would count every day as a month.)
+    if dpp == nil or dpp ~= dpp or dpp < 1 then return nil, nil end
+    return math.floor((day - 1) / dpp), dpp
+end
+
+function ProStaffManager:onFallbackPeriod()
+    if not self:_isServer() then return end
+    local index, dpp = self:_fallbackPeriodIndex()
+    local crossed = 1
+    -- The month index is comparable only at the same month length: a changed length
+    -- restarts the count (one month for this message).
+    if index ~= nil and self._fallbackLastPeriod ~= nil and self._fallbackLastDpp == dpp
+       and index > self._fallbackLastPeriod then
+        crossed = index - self._fallbackLastPeriod
+    end
+    self._fallbackLastPeriod = index
+    self._fallbackLastDpp = dpp
+    local sctx = { boundariesCrossed = crossed, cadence = "month" }
+    self:_settleAgronomyFee(sctx)
+    self:_settleFleetRebate(sctx)
 end
 
 function ProStaffManager:_settleAgronomyFee(sctx)
-    if not self:_isServer() or not self.settings.subscriptionFeeEnabled then return end
+    if not self:_isServer() or not self.settings.enabled or not self.settings.subscriptionFeeEnabled then return end
     local n = (sctx and sctx.boundariesCrossed) or 1
-    for farmId, rec in pairs(self.farms) do
-        if rec.level >= ProStaffConstants.FLAGS.hasForecastAccess then
+    for farmId in pairs(self.farms) do
+        -- _farmLevel honours the admin switch and the farm's membership (both give 0); it also
+        -- reads id 0 as the local farm, so id 0 (no farm) is skipped here
+        if farmId ~= 0 and self:_farmLevel(farmId) >= ProStaffConstants.FLAGS.hasForecastAccess then
             local fee = self.settings.agronomyFee * n
             pcall(function() g_currentMission:addMoney(-fee, farmId, MoneyType.OTHER, true, true) end)
             self:_taxAudit(farmId, -fee, ProStaffConstants.AGRONOMY_FEE.LABEL)
@@ -296,8 +395,10 @@ end
 function ProStaffManager:_settleFleetRebate(sctx)
     if not self:_isServer() then return end
     local n = (sctx and sctx.boundariesCrossed) or 1
-    for farmId, rec in pairs(self.farms) do
-        if rec.level >= 14 then
+    for farmId in pairs(self.farms) do
+        -- _farmLevel honours the admin switch and the farm's membership (both give 0); it also
+        -- reads id 0 as the local farm, so id 0 (no farm) is skipped here
+        if farmId ~= 0 and self:_farmLevel(farmId) >= 14 then
             local credit = ProStaffConstants.L14_FLEET_REBATE * n
             pcall(function() g_currentMission:addMoney(credit, farmId, MoneyType.OTHER, true, true) end)
             self:_taxAudit(farmId, credit, ProStaffConstants.LABELS.FLEET_REBATE)
@@ -325,6 +426,12 @@ function ProStaffManager:_bindBedrock()
         ledger:registerModule(ProStaffConstants.LEDGER_STATE, {
             serialize   = function() return self:_serialize() end,
             deserialize = function(data) self:_deserialize(data) end,
+        })
+        -- The admin settings: a module of their own, so the farm payload keeps its shape
+        -- (an older build reads every key of ProStaffCoOp_State as a farm id).
+        ledger:registerModule(ProStaffManager.SETTINGS_LEDGER_MODULE, {
+            serialize   = function() return self:_serializeSettings() end,
+            deserialize = function(data) self:_applySettings(data) end,
         })
         bound = true
     end
@@ -372,22 +479,26 @@ function ProStaffManager:_bindBedrock()
     if hub ~= nil then
         hub:registerModule("ProStaffCoOp", {
             selfPersisted = true,
+            -- The hub does not restore a selfPersisted module: it shows the value this mod loaded.
+            read = function(key) return self.settings[key] end,
             adminSettings = {
                 { id = "enabled", type = "bool", default = true, adminOnly = true, label = "Pro Staff Co-Op Enabled" },
-                { id = "baseCost", type = "int", default = 260, min = 50, max = 2000, adminOnly = true,
+                { id = "baseCost", type = "int", default = ProStaffConstants.DEFAULT_BASE_COST,
+                  min = ProStaffManager.SETTING_RANGES.baseCost.min, max = ProStaffManager.SETTING_RANGES.baseCost.max, adminOnly = true,
                   label = "Level Base Cost" },
                 { id = "subscriptionFeeEnabled", type = "bool", default = false, adminOnly = true,
                   label = "Agronomy Report Sub Fee" },
-                { id = "agronomyFee", type = "int", default = 800, min = 0, max = 10000, adminOnly = true,
+                { id = "agronomyFee", type = "int", default = ProStaffConstants.AGRONOMY_FEE.DEFAULT,
+                  min = ProStaffManager.SETTING_RANGES.agronomyFee.min, max = ProStaffManager.SETTING_RANGES.agronomyFee.max, adminOnly = true,
                   label = "Agronomy Fee (per month)" },
                 { id = "experimentalSystems", type = "bool", default = false, adminOnly = true,
                   label = "Experimental Systems" },
             },
             onChange = function(key, value)
                 if key == "enabled" then self.settings.enabled = value ~= false
-                elseif key == "baseCost" then self.settings.baseCost = value
+                elseif key == "baseCost" then self.settings.baseCost = clampInt(value, ProStaffManager.SETTING_RANGES.baseCost, self.settings.baseCost)
                 elseif key == "subscriptionFeeEnabled" then self.settings.subscriptionFeeEnabled = value ~= false
-                elseif key == "agronomyFee" then self.settings.agronomyFee = value
+                elseif key == "agronomyFee" then self.settings.agronomyFee = clampInt(value, ProStaffManager.SETTING_RANGES.agronomyFee, self.settings.agronomyFee)
                 elseif key == "experimentalSystems" then self.settings.experimentalSystems = value ~= false end
             end,
         })
@@ -417,6 +528,39 @@ function ProStaffManager:_deserialize(data)
         self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
                                membershipActive = s.membershipActive ~= false, levelHistory = {} }
     end
+end
+
+-- The admin settings as a plain table (ledger module and own file carry the same view).
+-- Clamped as a load clamps, so an out-of-range or nil value (a console write) cannot make
+-- the own-file write throw and skip the farm records.
+function ProStaffManager:_serializeSettings()
+    local s = self.settings
+    local d = ProStaffManager.defaultSettings()
+    local R = ProStaffManager.SETTING_RANGES
+    return { enabled = s.enabled ~= false, baseCost = clampInt(s.baseCost, R.baseCost, d.baseCost),
+             subscriptionFeeEnabled = s.subscriptionFeeEnabled == true,
+             agronomyFee = clampInt(s.agronomyFee, R.agronomyFee, d.agronomyFee),
+             experimentalSystems = s.experimentalSystems == true }
+end
+
+-- Apply a saved settings table. Nothing saved (an old save, or a ledger with no block) means
+-- the defaults: the manager is built once per process, so the previous save's values must not
+-- carry over. A value out of range loads at the nearest limit.
+function ProStaffManager:_applySettings(data)
+    local d = ProStaffManager.defaultSettings()
+    local new = d
+    if type(data) == "table" then
+        local R = ProStaffManager.SETTING_RANGES
+        new = {
+            enabled = data.enabled ~= false,
+            baseCost = clampInt(data.baseCost, R.baseCost, d.baseCost),
+            subscriptionFeeEnabled = data.subscriptionFeeEnabled == true,
+            agronomyFee = clampInt(data.agronomyFee, R.agronomyFee, d.agronomyFee),
+            experimentalSystems = data.experimentalSystems == true,
+        }
+    end
+    -- In place: whoever holds self.settings keeps the live table.
+    for k, v in pairs(new) do self.settings[k] = v end
 end
 
 function ProStaffManager:_onWriteState()
@@ -460,13 +604,21 @@ function ProStaffManager:_saveOwnFile()
         xml:setInt(key .. "#id", tonumber(farmId) or 0)
         xml:setInt(key .. "#level", rec.level or 0)
         xml:setInt(key .. "#investment", math.floor(rec.investmentTotal or 0))
+        xml:setBool(key .. "#membershipActive", rec.membershipActive ~= false)
         i = i + 1
     end
+    local st = self:_serializeSettings()
+    xml:setBool("proStaff.settings#enabled", st.enabled)
+    xml:setInt("proStaff.settings#baseCost", st.baseCost)
+    xml:setBool("proStaff.settings#subscriptionFeeEnabled", st.subscriptionFeeEnabled)
+    xml:setInt("proStaff.settings#agronomyFee", st.agronomyFee)
+    xml:setBool("proStaff.settings#experimentalSystems", st.experimentalSystems)
     xml:save()
     xml:delete()
 end
 
 function ProStaffManager:_loadOwnFile()
+    self:_applySettings(nil)   -- no file, or a file with no settings element: the defaults
     local path = self:_savePath()
     if path == nil then return end
     local ok, xml = pcall(XMLFile.loadIfExists, "ps_SaveXML", path, "proStaff")
@@ -480,9 +632,18 @@ function ProStaffManager:_loadOwnFile()
             if id ~= nil then
                 self.farms[id] = { level = xml:getInt(key .. "#level", 0),
                                    investmentTotal = xml:getInt(key .. "#investment", 0),
-                                   membershipActive = true, levelHistory = {} }
+                                   membershipActive = xml:getBool(key .. "#membershipActive", true), levelHistory = {} }
             end
         end)
+        if xml:hasProperty("proStaff.settings#enabled") then
+            self:_applySettings({
+                enabled = xml:getBool("proStaff.settings#enabled", true),
+                baseCost = xml:getInt("proStaff.settings#baseCost", nil),
+                subscriptionFeeEnabled = xml:getBool("proStaff.settings#subscriptionFeeEnabled", false),
+                agronomyFee = xml:getInt("proStaff.settings#agronomyFee", nil),
+                experimentalSystems = xml:getBool("proStaff.settings#experimentalSystems", false),
+            })
+        end
     end)
     if not iterOk then
         PSLogger.warning("XML iterate failed for %s: %s", path, tostring(iterErr))
@@ -512,6 +673,9 @@ function ProStaffManager:consoleCommandStatus()
     table.insert(lines, string.format("ProStaff: %s, pfActive=%s, farms=%d, baseCost=%d, bedrock=%s",
         self.settings.enabled and "enabled" or "disabled", tostring(self.pfActive),
         self:_countFarms(), self.settings.baseCost, tostring(self.bedrockBound)))
+    -- Theme 1: say where the monthly fee and rebate clock comes from (timeguard | calendar | none).
+    table.insert(lines, string.format("  clock=%s%s", tostring(self.clockSource or "none"),
+        self.clockSource == "calendar" and " (no Time Guard: game calendar message)" or ""))
     for farmId, rec in pairs(self.farms) do
         local nextCost = self:getNextLevelCost(farmId)
         table.insert(lines, string.format("  farm %s: L%d (%s), invested=%d, next=%s",

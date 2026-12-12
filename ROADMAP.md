@@ -40,3 +40,20 @@
 
 - [x] The shared Esc door file `xml/gui/RfPdaMenuPage.xml`, byte-same in all ten door mods (Wizard, #32, merged at ebf70627): the side info boxes (`rfSideInfoShell`, `wcSideInfoShell`, `mdSideInfoShell`, `csSideInfoShell`) take an explicit position and size, 16 px further right and 16 px narrower (384 to 368 px), so the dark box starts clear of the selected tab's lime edge and its right edge stays where it was. The side text bodies narrow by the same 16 px, to 352 px (the main side text, from 368) and 348 px (the Worker Costs and Market Dynamics side help, from 364), so the text starts 16 px further right and each line ends where it did.
 - The change's in-game check is TESTING row 449. Docs by Fred's catch-up, on Tyson's word of 2026-10-05.
+
+## 2026-12-10: a clock without Time Guard (Time Guard #11, PS-E6)
+
+- [x] With no Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the game's own PERIOD_CHANGED message, one settle per game month crossed. A Time Guard that arrives later takes over. `proStaffStatus` shows `clock=timeguard|calendar`.
+- [ ] Waits on the maintainers: whether Time Guard stays a soft dependency (recommended; if it becomes a hard one this fallback is deleted), and the rebate amount and level prices (balance, proposal on the repo).
+
+## 2026-12-11: the own save keeps the admin settings and farm membership (persistence inventory D1, D2)
+
+- [x] The five admin settings are saved: a `<settings>` element in the own file and a StateLedger module `ProStaffCoOp_Settings` (the farm payload keeps its shape). Out-of-range values load at the limit; a save with none loads the defaults. The hub shows the loaded value (`read`). A Co-Op that is switched off charges no agronomy fee and sells no level on the server.
+- [x] The own file now carries `membershipActive`, as the ledger block does.
+- [ ] Not in this change: a client still runs with the default settings (prices shown on a client come from the default), and the own file is still written only without StateLedger.
+
+## 2026-12-12: the monthly fee and fleet rebate follow the farm's level (PS-T4)
+
+- [x] `_settleAgronomyFee` and `_settleFleetRebate` read `_farmLevel(farmId)`, so a Co-Op switched off or a farm that left it pays no fee and gets no rebate. Bar `ps_settle_farm_level_test.lua`; battery `tools/test/mutate_ps_settle_level.py` (16 of 16 killed).
+- [~] In game (owed): TESTING row.
+- [ ] Not in this change: a console command with no farm on a dedicated server (PS-T5), level prices.
