@@ -2,6 +2,9 @@
 # would ship the fallback clock wrong? Each mutant edits ONE file and must make
 # tools/test/lua/ps_clock_fallback_test.lua fail.
 #
+# The M06, M07 and M18 mutants also remove the saved-month clamp (it would hide them: it
+# bounds the same count).
+#
 # Every anchor must apply EXACTLY once; restore is proved by sha256. "ANCHOR
 # MISMATCH" never counts as a kill.
 # Run from the repo root:  python3 tools/test/mutate_ps_clock.py [id-prefix ...]
@@ -29,10 +32,12 @@ MUTATIONS = [
   [("    local crossed = 1\n    -- The month index is comparable", "    self._fallbackLastPeriod = index\n    local crossed = 1\n    -- The month index is comparable", 1)],
   "the crossed count is always 1"),
  ("M06-days-per-month-ignored", MAIN,
-  [("    return math.floor((day - 1) / dpp), dpp", "    return math.floor((day - 1) / 1), dpp", 1)],
+  [("    return math.floor((day - 1) / dpp), dpp", "    return math.floor((day - 1) / 1), dpp", 1),
+   ("    n = math.min(n, allowed)\n", "", 1)],
   "a month is one day, whatever the setting"),
  ("M07-zero-days-not-clamped", MAIN,
-  [("    if dpp == nil or dpp ~= dpp or dpp < 1 then return nil, nil end", "    if dpp == nil or dpp ~= dpp or dpp < 1 then dpp = 1 end", 1)],
+  [("    if dpp == nil or dpp ~= dpp or dpp < 1 then return nil, nil end", "    if dpp == nil or dpp ~= dpp or dpp < 1 then dpp = 1 end", 1),
+   ("    n = math.min(n, allowed)\n", "", 1)],
   "days per month 0 divides by zero"),
  ("M08-handover-keeps-fallback", MAIN,
   [("    self:_unsubscribeClockFallback()\n    self.clockBound = true", "    self.clockBound = true", 1)],
@@ -63,11 +68,49 @@ MUTATIONS = [
   [("    if not okReg then\n        self:_subscribeClockFallback()\n        return\n    end\n", "", 1)],
   "a failing Time Guard leaves no clock"),
  ("M18-dpp-change-not-detected", MAIN,
-  [("and self._fallbackLastDpp == dpp\n", "\n", 1)],
+  [("and self._fallbackLastDpp == dpp\n", "\n", 1),
+   ("    n = math.min(n, allowed)\n", "", 1)],
   "a changed month length is read as months crossed"),
  ("M16-status-hides-clock", MAIN,
   [('    table.insert(lines, string.format("  clock=%s%s"', '    local _ = (string.format("  clock=%s%s"', 1)],
   "proStaffStatus no longer names the clock source"),
+ ("M19-no-month-clamp", MAIN,
+  [("    n = math.min(n, allowed)\n", "", 1)],
+  "Time Guard pays months the calendar already paid"),
+ ("M20-clamp-off-by-one", MAIN,
+  [("    n = math.min(n, allowed)\n", "    n = math.min(n, allowed + 1)\n", 1)],
+  "one month is paid twice"),
+ ("M21-month-never-stamped", MAIN,
+  [("    if n > 0 then self.lastSettled[key] = { day = today, dpp = dpp } end\n", "", 1)],
+  "the last settled month is never recorded"),
+ ("M22-ledger-drops-months", MAIN,
+  [("    out._lastSettled = ls\n", "", 1)],
+  "the ledger record loses the months"),
+ ("M23-ledger-load-drops-months", MAIN,
+  [("            self:_restoreLastSettled(s)\n", "            local _ = s\n", 1)],
+  "a ledger reload loses the months"),
+ ("M24-file-save-drops-day", MAIN,
+  [('        xml:setInt("proStaff#" .. key .. "Day", v ~= nil and math.floor(v.day) or -1)\n', "", 1)],
+  "the own file loses the months"),
+ ("M25-file-load-drops-day", MAIN,
+  [("            if day >= 0 then self.lastSettled[key]", "            if false then self.lastSettled[key]", 1)],
+  "an own-file reload loses the months"),
+ ("M26-dpp-change-pays-all", MAIN,
+  [("        else\n            allowed = 1\n", "        else\n            allowed = n\n", 1)],
+  "a changed month length lets every claimed month through"),
+ ("M27-same-day-pays", MAIN,
+  [("        if today <= last.day then\n            allowed = 0\n", "        if today <= last.day then\n            allowed = n\n", 1)],
+  "a repeat in the same month pays again"),
+ ("M28-fee-off-skips-stamp", MAIN,
+  [('    local n = self:_newMonths("fee", (sctx and sctx.boundariesCrossed) or 1)\n    if n <= 0 or not self.settings.subscriptionFeeEnabled then return end\n',
+    '    if not self.settings.subscriptionFeeEnabled then return end\n    local n = self:_newMonths("fee", (sctx and sctx.boundariesCrossed) or 1)\n    if n <= 0 then return end\n', 1)],
+  "a month with the fee off is not recorded"),
+ ("M29-ledger-key-read-as-farm", MAIN,
+  [('        if key == "_lastSettled" then', '        if false then', 1)],
+  "the saved months are read as a farm"),
+ ("M30-month-key-shared", MAIN,
+  [('self:_newMonths("rebate",', 'self:_newMonths("fee",', 1)],
+  "the fee stamp blocks the rebate"),
 ]
 
 BAR = "ps_clock_fallback_test.lua"

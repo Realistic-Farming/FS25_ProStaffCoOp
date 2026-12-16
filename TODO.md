@@ -45,5 +45,5 @@
 
 - [x] `_subscribeClock` falls back to `g_messageCenter` PERIOD_CHANGED (`_subscribeClockFallback`); hand-over to Time Guard registers the two accruals. Bar `ps_clock_fallback_test.lua`; battery `tools/test/mutate_ps_clock.py`.
 - [~] In game (owed): TESTING row.
-- [ ] Known limit: if Time Guard is removed and later reinstalled, the months the fallback settled may be settled again by Time Guard's saved cursor (suspected, not tested).
+- [x] Double pay (decision 5 on #36): the last settled day and month length of the fee and of the rebate are saved (own file and StateLedger record); a settle pays only the months since, so a Time Guard installed later cannot pay months the calendar paid. A changed days per month counts one month. Rows J0 to J13, mutants M19 to M30.
 - [ ] Not in this change: the rebate size and payback (balance), settings not saved (PS-T1), inert perks.
