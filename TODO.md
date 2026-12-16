@@ -40,3 +40,10 @@
 
 - [x] The side info boxes start clear of the selected tab; text bodies 352 and 348 px wide, so line length and the right edge are unchanged; byte-same in all ten door mods.
 - [~] In game (owed): TESTING row 449.
+
+## 2026-12-10: a clock without Time Guard (PS-E6)
+
+- [x] `_subscribeClock` falls back to `g_messageCenter` PERIOD_CHANGED (`_subscribeClockFallback`); hand-over to Time Guard registers the two accruals. Bar `ps_clock_fallback_test.lua`; battery `tools/test/mutate_ps_clock.py`.
+- [~] In game (owed): TESTING row.
+- [x] Double pay (decision 5 on #36): the last settled day and month length of the fee and of the rebate are saved (own file and StateLedger record); a settle pays only the months since, so a Time Guard installed later cannot pay months the calendar paid. A changed days per month counts one month. Rows J0 to J16, mutants M19 to M32. Known limit: a save made before this change holds no saved month, so a Time Guard installed on it after the fallback paid months is not guarded for its first settle (the fallback is new in this change, so no released save has such months).
+- [ ] Not in this change: the rebate size and payback (balance), settings not saved (PS-T1), inert perks.

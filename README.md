@@ -13,7 +13,7 @@
   - *SoilFertilizer* (and the SF 2.5 disease/fungicide layer) — fertilizer discount, fungicide discount and effectiveness, spray-cost modifier. These four stand down when Precision Farming is present; the progression itself stays active.
   - *DairyCore / Realistic Livestock* — vet supply discount, dairy logistics bonus, bulk procurement bonus.
   - *Report flags* — forecast access (L7), market intel (L15), predictive control (L18), early warning (L20).
-- **Recurring money on the Time Guard clock** via `registerAccrual`: an optional monthly agronomy-report subscription fee (gated on forecast access) and the L14 fleet rebate. Server-only, idempotent across save/reload.
+- **Recurring money on the Time Guard clock** via `registerAccrual`: an optional monthly agronomy-report subscription fee (gated on forecast access) and the L14 fleet rebate. Server-only, idempotent across save/reload. Without Time Guard both settle from the game's own month message instead (`proStaffStatus` prints `clock=timeguard` or `clock=calendar`).
 
 ## Handles
 

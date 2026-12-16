@@ -20,6 +20,9 @@ function ProStaffManager.new()
     self.pfActive = false
     self.bedrockBound = false
     self.clockBound = false
+    self.clockFallbackBound = false   -- subscribed to the game's own PERIOD_CHANGED
+    self.clockSource = "none"          -- none | timeguard | calendar
+    self.lastSettled = {}              -- key (fee | rebate) -> { day = monotonic day, dpp = days per month }
     self.settings = {
         enabled = true,
         baseCost = ProStaffConstants.DEFAULT_BASE_COST,
@@ -68,6 +71,9 @@ function ProStaffManager:onMissionDelete()
         tg:unregisterAccrual("ProStaffCoOp_agronomyFee")
         tg:unregisterAccrual("ProStaffCoOp_fleetRebate")
     end
+    self:_unsubscribeClockFallback()
+    self.clockSource = "none"
+    self.lastSettled = {}   -- belongs to the save that is closing
     self.bedrockBound = false
     self.clockBound = false
     self.diseaseFlushBound = false
@@ -264,26 +270,126 @@ end
 function ProStaffManager:_subscribeClock()
     if self.clockBound then return end
     local tg = self:_getTimeGuard()
-    if tg == nil or tg.registerAccrual == nil then return end
-
-    -- Agronomy report subscription (difficulty-gated; monthly cadence).
-    tg:registerAccrual("ProStaffCoOp_agronomyFee", {
-        cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
-    })
-    -- L14 fleet rebate (credit), monthly cadence.
-    tg:registerAccrual("ProStaffCoOp_fleetRebate", {
-        cadence = "month", flowClass = "calendar",
-        firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
-        onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
-    })
+    if tg == nil or tg.registerAccrual == nil then
+        self:_subscribeClockFallback()
+        return
+    end
+    -- Time Guard is here (it may arrive after the fallback started): hand over. The
+    -- fallback is released only after both accruals registered, so a failing Time Guard
+    -- leaves the calendar clock running.
+    local okReg = pcall(function()
+        -- Agronomy report subscription (difficulty-gated; monthly cadence).
+        tg:registerAccrual("ProStaffCoOp_agronomyFee", {
+            cadence = ProStaffConstants.AGRONOMY_FEE.CADENCE, flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleAgronomyFee(sctx) end,
+        })
+        -- L14 fleet rebate (credit), monthly cadence.
+        tg:registerAccrual("ProStaffCoOp_fleetRebate", {
+            cadence = "month", flowClass = "calendar",
+            firstPeriodPolicy = "skip", priority = ProStaffConstants.SETTLE_PRIORITY,
+            onSettle = function(sctx) self:_settleFleetRebate(sctx) end,
+        })
+    end)
+    if not okReg then
+        self:_subscribeClockFallback()
+        return
+    end
+    self:_unsubscribeClockFallback()
     self.clockBound = true
+    self.clockSource = "timeguard"
+end
+
+-- Without Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the
+-- game's own PERIOD_CHANGED message (the one Time Guard relays), one settle for every
+-- game month crossed. Retried every frame while Time Guard is absent, so a Time Guard
+-- that comes up later takes over. Differences from Time Guard, on purpose: it keeps no
+-- "first period" skip (it has no saved settle counter to know the period was partial;
+-- a farm holds its level at the boundary or does not), and a month crossed while the
+-- game was not running is not back-billed. Idempotent.
+function ProStaffManager:_subscribeClockFallback()
+    if self.clockFallbackBound then return end
+    if g_messageCenter == nil or MessageType == nil or MessageType.PERIOD_CHANGED == nil then return end
+    g_messageCenter:subscribe(MessageType.PERIOD_CHANGED, self.onFallbackPeriod, self)
+    self.clockFallbackBound = true
+    self.clockSource = "calendar"
+    self._fallbackLastPeriod = nil
+    PSLogger.info("Time Guard not found: the monthly fee and fleet rebate settle from the game calendar")
+end
+
+--- Returns true when a fallback subscription was removed.
+function ProStaffManager:_unsubscribeClockFallback()
+    if not self.clockFallbackBound then return false end
+    if g_messageCenter ~= nil and MessageType ~= nil then
+        pcall(function() g_messageCenter:unsubscribe(MessageType.PERIOD_CHANGED, self) end)
+    end
+    self.clockFallbackBound = false
+    self._fallbackLastPeriod = nil
+    self._fallbackLastDpp = nil
+    self.clockSource = "none"
+    return true
+end
+
+--- Index of the game month the calendar is in (monotonic; days per month from the game).
+function ProStaffManager:_fallbackPeriodIndex()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env == nil then return nil end
+    local day = env.currentMonotonicDay or env.currentDay
+    if type(day) ~= "number" then return nil end
+    local dpp = tonumber(env.daysPerPeriod)
+    -- No usable month length: no month index, so each message counts as one month.
+    -- (Reading a missing length as 1 would count every day as a month.)
+    if dpp == nil or dpp ~= dpp or dpp < 1 then return nil, nil end
+    return math.floor((day - 1) / dpp), dpp
+end
+
+function ProStaffManager:onFallbackPeriod()
+    if not self:_isServer() then return end
+    local index, dpp = self:_fallbackPeriodIndex()
+    local crossed = 1
+    -- The month index is comparable only at the same month length: a changed length
+    -- restarts the count (one month for this message).
+    if index ~= nil and self._fallbackLastPeriod ~= nil and self._fallbackLastDpp == dpp
+       and index > self._fallbackLastPeriod then
+        crossed = index - self._fallbackLastPeriod
+    end
+    self._fallbackLastPeriod = index
+    self._fallbackLastDpp = dpp
+    local sctx = { boundariesCrossed = crossed, cadence = "month" }
+    self:_settleAgronomyFee(sctx)
+    self:_settleFleetRebate(sctx)
+end
+
+--- Double-settle guard (decision 5 on #36): how many of the n months a settle claims
+--- are really new. The last settled day (and the month length then) is saved, so a Time
+--- Guard installed after months were paid from the game calendar cannot pay them again,
+--- whatever cursor it brings. A changed month length counts as one month.
+function ProStaffManager:_newMonths(key, n)
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local today = env ~= nil and (env.currentMonotonicDay or env.currentDay) or nil
+    if type(today) ~= "number" then return n end
+    local dpp = env.daysPerPeriod and tonumber(env.daysPerPeriod) or nil
+    if dpp ~= nil and (dpp ~= dpp or dpp < 1) then dpp = nil end
+    local last = self.lastSettled[key]
+    local allowed = n
+    if last ~= nil then
+        if today <= last.day then
+            allowed = 0
+        elseif dpp ~= nil and last.dpp == dpp then
+            allowed = math.floor((today - 1) / dpp) - math.floor((last.day - 1) / dpp)
+        else
+            allowed = 1
+        end
+    end
+    n = math.min(n, allowed)
+    if n > 0 then self.lastSettled[key] = { day = today, dpp = dpp } end
+    return n
 end
 
 function ProStaffManager:_settleAgronomyFee(sctx)
-    if not self:_isServer() or not self.settings.subscriptionFeeEnabled then return end
-    local n = (sctx and sctx.boundariesCrossed) or 1
+    if not self:_isServer() then return end
+    local n = self:_newMonths("fee", (sctx and sctx.boundariesCrossed) or 1)
+    if n <= 0 or not self.settings.subscriptionFeeEnabled then return end
     for farmId, rec in pairs(self.farms) do
         if rec.level >= ProStaffConstants.FLAGS.hasForecastAccess then
             local fee = self.settings.agronomyFee * n
@@ -295,7 +401,8 @@ end
 
 function ProStaffManager:_settleFleetRebate(sctx)
     if not self:_isServer() then return end
-    local n = (sctx and sctx.boundariesCrossed) or 1
+    local n = self:_newMonths("rebate", (sctx and sctx.boundariesCrossed) or 1)
+    if n <= 0 then return end
     for farmId, rec in pairs(self.farms) do
         if rec.level >= 14 then
             local credit = ProStaffConstants.L14_FLEET_REBATE * n
@@ -407,15 +514,40 @@ function ProStaffManager:_serialize()
         out[tostring(farmId)] = { level = rec.level, investmentTotal = rec.investmentTotal,
                                   membershipActive = rec.membershipActive ~= false }
     end
+    -- The last settled month of each monthly accrual (underscore key: not a farm).
+    local ls = {}
+    for key, v in pairs(self.lastSettled) do ls[key] = { day = v.day, dpp = v.dpp } end
+    out._lastSettled = ls
     return out
 end
 
 function ProStaffManager:_deserialize(data)
     if type(data) ~= "table" then return end
     for key, s in pairs(data) do
-        local farmId = tonumber(key) or key
-        self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
-                               membershipActive = s.membershipActive ~= false, levelHistory = {} }
+        if key == "_lastSettled" then
+            self:_restoreLastSettled(s)
+        else
+            local farmId = tonumber(key) or key
+            self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
+                                   membershipActive = s.membershipActive ~= false, levelHistory = {} }
+        end
+    end
+end
+
+--- Two restore paths (ledger record, own file) can both hold a stamp: the later day wins.
+function ProStaffManager:_keepLaterSettled(key, day, dpp)
+    if type(day) ~= "number" then return end
+    local cur = self.lastSettled[key]
+    if cur == nil or day > cur.day then
+        self.lastSettled[key] = { day = day, dpp = tonumber(dpp) }
+    end
+end
+
+function ProStaffManager:_restoreLastSettled(ls)
+    if type(ls) ~= "table" then return end
+    for _, key in ipairs({ "fee", "rebate" }) do
+        local v = ls[key]
+        self:_keepLaterSettled(key, v and v.day, v and v.dpp)
     end
 end
 
@@ -454,6 +586,11 @@ function ProStaffManager:_saveOwnFile()
     if path == nil then return end
     local xml = XMLFile.create("ps_SaveXML", path, "proStaff")
     if xml == nil then return end
+    for _, key in ipairs({ "fee", "rebate" }) do
+        local v = self.lastSettled[key]
+        xml:setInt("proStaff#" .. key .. "Day", v ~= nil and math.floor(v.day) or -1)
+        xml:setInt("proStaff#" .. key .. "Dpp", (v ~= nil and v.dpp ~= nil) and math.floor(v.dpp) or -1)
+    end
     local i = 0
     for farmId, rec in pairs(self.farms) do
         local key = string.format("proStaff.farm(%d)", i)
@@ -474,6 +611,13 @@ function ProStaffManager:_loadOwnFile()
         if not ok then PSLogger.warning("XML load failed for %s: %s", path, tostring(xml)) end
         return
     end
+    pcall(function()
+        for _, key in ipairs({ "fee", "rebate" }) do
+            local day = xml:getInt("proStaff#" .. key .. "Day", -1)
+            local dpp = xml:getInt("proStaff#" .. key .. "Dpp", -1)
+            if day >= 0 then self:_keepLaterSettled(key, day, dpp >= 1 and dpp or nil) end
+        end
+    end)
     local iterOk, iterErr = pcall(function()
         xml:iterate("proStaff.farm", function(_, key)
             local id = xml:getInt(key .. "#id", nil)
@@ -512,6 +656,9 @@ function ProStaffManager:consoleCommandStatus()
     table.insert(lines, string.format("ProStaff: %s, pfActive=%s, farms=%d, baseCost=%d, bedrock=%s",
         self.settings.enabled and "enabled" or "disabled", tostring(self.pfActive),
         self:_countFarms(), self.settings.baseCost, tostring(self.bedrockBound)))
+    -- Theme 1: say where the monthly fee and rebate clock comes from (timeguard | calendar | none).
+    table.insert(lines, string.format("  clock=%s%s", tostring(self.clockSource or "none"),
+        self.clockSource == "calendar" and " (no Time Guard: game calendar message)" or ""))
     for farmId, rec in pairs(self.farms) do
         local nextCost = self:getNextLevelCost(farmId)
         table.insert(lines, string.format("  farm %s: L%d (%s), invested=%d, next=%s",

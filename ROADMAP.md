@@ -40,3 +40,9 @@
 
 - [x] The shared Esc door file `xml/gui/RfPdaMenuPage.xml`, byte-same in all ten door mods (Wizard, #32, merged at ebf70627): the side info boxes (`rfSideInfoShell`, `wcSideInfoShell`, `mdSideInfoShell`, `csSideInfoShell`) take an explicit position and size, 16 px further right and 16 px narrower (384 to 368 px), so the dark box starts clear of the selected tab's lime edge and its right edge stays where it was. The side text bodies narrow by the same 16 px, to 352 px (the main side text, from 368) and 348 px (the Worker Costs and Market Dynamics side help, from 364), so the text starts 16 px further right and each line ends where it did.
 - The change's in-game check is TESTING row 449. Docs by Fred's catch-up, on Tyson's word of 2026-10-05.
+
+## 2026-12-10: a clock without Time Guard (Time Guard #11, PS-E6)
+
+- [x] With no Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the game's own PERIOD_CHANGED message, one settle per game month crossed. A Time Guard that arrives later takes over. `proStaffStatus` shows `clock=timeguard|calendar`.
+- [x] Decided on #36 (2026-12-15): Time Guard stays a soft dependency with this fallback, no first-period skip, a changed days per month counts one month, and the last settled month is saved so a later-installed Time Guard cannot pay months twice.
+- [ ] Stays with the economy baseline: the rebate amount and level prices.
