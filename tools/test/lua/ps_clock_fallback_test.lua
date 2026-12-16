@@ -355,5 +355,15 @@ mf.settings.subscriptionFeeEnabled = false
 setDay(2000)
 tgAcc["ProStaffCoOp_agronomyFee"].onSettle({ boundariesCrossed = 1 })
 T.eq("J13 a month with the fee off is still recorded (a later switch-on cannot pay it)", ((mf.lastSettled or {}).fee or {}).day, 2000)
+
+-- a closed mission leaves no stamp for the next save; two restore paths keep the later day
+mf:onMissionDelete()
+T.eq("J14 mission delete clears the saved months", next(mf.lastSettled), nil)
+local mg = newMgr()
+mg:_restoreLastSettled({ fee = { day = 1500, dpp = 3 } })
+mg:_restoreLastSettled({ fee = { day = 900, dpp = 3 } })
+T.eq("J15 an older stamp does not replace a later one", mg.lastSettled.fee.day, 1500)
+mg:_restoreLastSettled({ fee = { day = 1600, dpp = 3 } })
+T.eq("J16 a later stamp replaces an older one", mg.lastSettled.fee.day, 1600)
 g_timeGuard = nil
 XMLFile = savedXMLFile

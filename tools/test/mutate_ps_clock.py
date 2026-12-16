@@ -43,7 +43,7 @@ MUTATIONS = [
   [("    self:_unsubscribeClockFallback()\n    self.clockBound = true", "    self.clockBound = true", 1)],
   "Time Guard and the game message both settle"),
  ("M09-delete-keeps-subscription", MAIN,
-  [("    self:_unsubscribeClockFallback()\n    self.clockSource = \"none\"\n    self.bedrockBound = false", "    self.clockSource = \"none\"\n    self.bedrockBound = false", 1)],
+  [("    self:_unsubscribeClockFallback()\n    self.clockSource = \"none\"\n    self.lastSettled", "    self.clockSource = \"none\"\n    self.lastSettled", 1)],
   "a closed mission keeps its game message subscription"),
  ("M10-client-pays", MAIN,
   [("function ProStaffManager:onFallbackPeriod()\n    if not self:_isServer() then return end\n", "function ProStaffManager:onFallbackPeriod()\n", 1),
@@ -93,7 +93,7 @@ MUTATIONS = [
   [('        xml:setInt("proStaff#" .. key .. "Day", v ~= nil and math.floor(v.day) or -1)\n', "", 1)],
   "the own file loses the months"),
  ("M25-file-load-drops-day", MAIN,
-  [("            if day >= 0 then self.lastSettled[key]", "            if false then self.lastSettled[key]", 1)],
+  [("            if day >= 0 then self:_keepLaterSettled(", "            if false then self:_keepLaterSettled(", 1)],
   "an own-file reload loses the months"),
  ("M26-dpp-change-pays-all", MAIN,
   [("        else\n            allowed = 1\n", "        else\n            allowed = n\n", 1)],
@@ -111,6 +111,12 @@ MUTATIONS = [
  ("M30-month-key-shared", MAIN,
   [('self:_newMonths("rebate",', 'self:_newMonths("fee",', 1)],
   "the fee stamp blocks the rebate"),
+ ("M31-delete-keeps-months", MAIN,
+  [("    self.lastSettled = {}   -- belongs to the save that is closing\n", "", 1)],
+  "the next save inherits the closed save's months"),
+ ("M32-older-stamp-wins", MAIN,
+  [("    if cur == nil or day > cur.day then", "    if cur == nil or day < cur.day then", 1)],
+  "an older stamp replaces a later one"),
 ]
 
 BAR = "ps_clock_fallback_test.lua"

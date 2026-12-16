@@ -73,6 +73,7 @@ function ProStaffManager:onMissionDelete()
     end
     self:_unsubscribeClockFallback()
     self.clockSource = "none"
+    self.lastSettled = {}   -- belongs to the save that is closing
     self.bedrockBound = false
     self.clockBound = false
     self.diseaseFlushBound = false
@@ -533,13 +534,20 @@ function ProStaffManager:_deserialize(data)
     end
 end
 
+--- Two restore paths (ledger record, own file) can both hold a stamp: the later day wins.
+function ProStaffManager:_keepLaterSettled(key, day, dpp)
+    if type(day) ~= "number" then return end
+    local cur = self.lastSettled[key]
+    if cur == nil or day > cur.day then
+        self.lastSettled[key] = { day = day, dpp = tonumber(dpp) }
+    end
+end
+
 function ProStaffManager:_restoreLastSettled(ls)
     if type(ls) ~= "table" then return end
     for _, key in ipairs({ "fee", "rebate" }) do
         local v = ls[key]
-        if type(v) == "table" and type(v.day) == "number" then
-            self.lastSettled[key] = { day = v.day, dpp = tonumber(v.dpp) }
-        end
+        self:_keepLaterSettled(key, v and v.day, v and v.dpp)
     end
 end
 
@@ -607,7 +615,7 @@ function ProStaffManager:_loadOwnFile()
         for _, key in ipairs({ "fee", "rebate" }) do
             local day = xml:getInt("proStaff#" .. key .. "Day", -1)
             local dpp = xml:getInt("proStaff#" .. key .. "Dpp", -1)
-            if day >= 0 then self.lastSettled[key] = { day = day, dpp = dpp >= 1 and dpp or nil } end
+            if day >= 0 then self:_keepLaterSettled(key, day, dpp >= 1 and dpp or nil) end
         end
     end)
     local iterOk, iterErr = pcall(function()
