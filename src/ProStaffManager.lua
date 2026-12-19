@@ -46,6 +46,7 @@ function ProStaffManager.new()
     self.clockBound = false
     self.clockFallbackBound = false   -- subscribed to the game's own PERIOD_CHANGED
     self.clockSource = "none"          -- none | timeguard | calendar
+    self.lastSettled = {}              -- key (fee | rebate) -> { day = monotonic day, dpp = days per month }
     -- Release-gate opt-in (experimentalSystems, default false) is orthogonal to difficulty:
     -- the experimental lock set is off unless the player turns this on. See ReleaseGate.lua.
     self.settings = ProStaffManager.defaultSettings()
@@ -90,6 +91,7 @@ function ProStaffManager:onMissionDelete()
     end
     self:_unsubscribeClockFallback()
     self.clockSource = "none"
+    self.lastSettled = {}   -- belongs to the save that is closing
     self.bedrockBound = false
     self.clockBound = false
     self.diseaseFlushBound = false
@@ -378,9 +380,36 @@ function ProStaffManager:onFallbackPeriod()
     self:_settleFleetRebate(sctx)
 end
 
+--- Double-settle guard (decision 5 on #36): how many of the n months a settle claims
+--- are really new. The last settled day (and the month length then) is saved, so a Time
+--- Guard installed after months were paid from the game calendar cannot pay them again,
+--- whatever cursor it brings. A changed month length counts as one month.
+function ProStaffManager:_newMonths(key, n)
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    local today = env ~= nil and (env.currentMonotonicDay or env.currentDay) or nil
+    if type(today) ~= "number" then return n end
+    local dpp = env.daysPerPeriod and tonumber(env.daysPerPeriod) or nil
+    if dpp ~= nil and (dpp ~= dpp or dpp < 1) then dpp = nil end
+    local last = self.lastSettled[key]
+    local allowed = n
+    if last ~= nil then
+        if today <= last.day then
+            allowed = 0
+        elseif dpp ~= nil and last.dpp == dpp then
+            allowed = math.floor((today - 1) / dpp) - math.floor((last.day - 1) / dpp)
+        else
+            allowed = 1
+        end
+    end
+    n = math.min(n, allowed)
+    if n > 0 then self.lastSettled[key] = { day = today, dpp = dpp } end
+    return n
+end
+
 function ProStaffManager:_settleAgronomyFee(sctx)
-    if not self:_isServer() or not self.settings.enabled or not self.settings.subscriptionFeeEnabled then return end
-    local n = (sctx and sctx.boundariesCrossed) or 1
+    if not self:_isServer() or not self.settings.enabled then return end
+    local n = self:_newMonths("fee", (sctx and sctx.boundariesCrossed) or 1)
+    if n <= 0 or not self.settings.subscriptionFeeEnabled then return end
     for farmId in pairs(self.farms) do
         -- _farmLevel honours the admin switch and the farm's membership (both give 0); it also
         -- reads id 0 as the local farm, so id 0 (no farm) is skipped here
@@ -394,7 +423,8 @@ end
 
 function ProStaffManager:_settleFleetRebate(sctx)
     if not self:_isServer() then return end
-    local n = (sctx and sctx.boundariesCrossed) or 1
+    local n = self:_newMonths("rebate", (sctx and sctx.boundariesCrossed) or 1)
+    if n <= 0 then return end
     for farmId in pairs(self.farms) do
         -- _farmLevel honours the admin switch and the farm's membership (both give 0); it also
         -- reads id 0 as the local farm, so id 0 (no farm) is skipped here
@@ -518,15 +548,40 @@ function ProStaffManager:_serialize()
         out[tostring(farmId)] = { level = rec.level, investmentTotal = rec.investmentTotal,
                                   membershipActive = rec.membershipActive ~= false }
     end
+    -- The last settled month of each monthly accrual (underscore key: not a farm).
+    local ls = {}
+    for key, v in pairs(self.lastSettled) do ls[key] = { day = v.day, dpp = v.dpp } end
+    out._lastSettled = ls
     return out
 end
 
 function ProStaffManager:_deserialize(data)
     if type(data) ~= "table" then return end
     for key, s in pairs(data) do
-        local farmId = tonumber(key) or key
-        self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
-                               membershipActive = s.membershipActive ~= false, levelHistory = {} }
+        if key == "_lastSettled" then
+            self:_restoreLastSettled(s)
+        else
+            local farmId = tonumber(key) or key
+            self.farms[farmId] = { level = s.level or 0, investmentTotal = s.investmentTotal or 0,
+                                   membershipActive = s.membershipActive ~= false, levelHistory = {} }
+        end
+    end
+end
+
+--- Two restore paths (ledger record, own file) can both hold a stamp: the later day wins.
+function ProStaffManager:_keepLaterSettled(key, day, dpp)
+    if type(day) ~= "number" then return end
+    local cur = self.lastSettled[key]
+    if cur == nil or day > cur.day then
+        self.lastSettled[key] = { day = day, dpp = tonumber(dpp) }
+    end
+end
+
+function ProStaffManager:_restoreLastSettled(ls)
+    if type(ls) ~= "table" then return end
+    for _, key in ipairs({ "fee", "rebate" }) do
+        local v = ls[key]
+        self:_keepLaterSettled(key, v and v.day, v and v.dpp)
     end
 end
 
@@ -598,6 +653,11 @@ function ProStaffManager:_saveOwnFile()
     if path == nil then return end
     local xml = XMLFile.create("ps_SaveXML", path, "proStaff")
     if xml == nil then return end
+    for _, key in ipairs({ "fee", "rebate" }) do
+        local v = self.lastSettled[key]
+        xml:setInt("proStaff#" .. key .. "Day", v ~= nil and math.floor(v.day) or -1)
+        xml:setInt("proStaff#" .. key .. "Dpp", (v ~= nil and v.dpp ~= nil) and math.floor(v.dpp) or -1)
+    end
     local i = 0
     for farmId, rec in pairs(self.farms) do
         local key = string.format("proStaff.farm(%d)", i)
@@ -626,6 +686,13 @@ function ProStaffManager:_loadOwnFile()
         if not ok then PSLogger.warning("XML load failed for %s: %s", path, tostring(xml)) end
         return
     end
+    pcall(function()
+        for _, key in ipairs({ "fee", "rebate" }) do
+            local day = xml:getInt("proStaff#" .. key .. "Day", -1)
+            local dpp = xml:getInt("proStaff#" .. key .. "Dpp", -1)
+            if day >= 0 then self:_keepLaterSettled(key, day, dpp >= 1 and dpp or nil) end
+        end
+    end)
     local iterOk, iterErr = pcall(function()
         xml:iterate("proStaff.farm", function(_, key)
             local id = xml:getInt(key .. "#id", nil)
