@@ -84,7 +84,9 @@ T.eq("E2 the member farm gets rebate minus fee", moneyFor(2), REBATE - FEE)
 T.eq("E3 a farm below the fee level gets nothing", moneyFor(3), 0)
 m.farms[1].membershipActive = true
 g_currentMission.money = {}
+env.currentMonotonicDay = 64                     -- a second month really passes (the settled-month stamp refuses the same day twice)
 month()
+env.currentMonotonicDay = 61
 T.eq("E3b a farm at L13 pays the fee and gets no rebate", moneyFor(4), -FEE)
 T.eq("E4 after a rejoin the farm settles again", moneyFor(1), REBATE - FEE)
 
