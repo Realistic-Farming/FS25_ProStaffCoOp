@@ -218,7 +218,10 @@ f.farms[1] = { level = 4, investmentTotal = 10, levelHistory = {}, membershipAct
 f.farms[2] = { level = 1, investmentTotal = 5, levelHistory = {}, membershipActive = true }
 local fb = ledgerSave()[ProStaffConstants.LEDGER_STATE]
 local keys = 0
-for k in pairs(fb) do keys = keys + 1; T.ok("F1 key " .. k .. " is a farm id", tonumber(k) ~= nil) end
+-- development (decision 5 on #36) adds one underscore key, _lastSettled, to this payload; it is not a farm
+for k in pairs(fb) do
+  if k ~= "_lastSettled" then keys = keys + 1; T.ok("F1 key " .. k .. " is a farm id", tonumber(k) ~= nil) end
+end
 T.eq("F2 two farms, two keys", keys, 2)
 
 -- G: membership survives the own file, and equals the ledger view (parity)

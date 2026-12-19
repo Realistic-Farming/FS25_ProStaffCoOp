@@ -256,8 +256,10 @@ function XMLFile.loadIfExists(_, path, _)
 end
 function XF:setString(k, v) self.data[k] = tostring(v) end
 function XF:setInt(k, v)    self.data[k] = math.floor(v) end
+function XF:setBool(k, v)   self.data[k] = (v and true or false) end
 function XF:getString(k, d) local v = self.data[k]; if v == nil then return d end return tostring(v) end
 function XF:getInt(k, d)    local v = self.data[k]; if v == nil then return d end return math.floor(tonumber(v)) end
+function XF:getBool(k, d)   local v = self.data[k]; if v == nil then return d end return v == true end
 function XF:save()
   local snap = {}
   for k, v in pairs(self.data) do snap[k] = v end
