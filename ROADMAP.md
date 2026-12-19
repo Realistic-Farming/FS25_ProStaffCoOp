@@ -44,7 +44,8 @@
 ## 2026-12-10: a clock without Time Guard (Time Guard #11, PS-E6)
 
 - [x] With no Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the game's own PERIOD_CHANGED message, one settle per game month crossed. A Time Guard that arrives later takes over. `proStaffStatus` shows `clock=timeguard|calendar`.
-- [ ] Waits on the maintainers: whether Time Guard stays a soft dependency (recommended; if it becomes a hard one this fallback is deleted), and the rebate amount and level prices (balance, proposal on the repo).
+- [x] Decided on #36 (2026-12-15): Time Guard stays a soft dependency with this fallback, no first-period skip, a changed days per month counts one month, and the last settled month is saved so a later-installed Time Guard cannot pay months twice.
+- [ ] Stays with the economy baseline: the rebate amount and level prices.
 
 ## 2026-12-11: the own save keeps the admin settings and farm membership (persistence inventory D1, D2)
 
