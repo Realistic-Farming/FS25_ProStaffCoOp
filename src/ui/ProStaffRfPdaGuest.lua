@@ -1061,7 +1061,7 @@ function ProStaffRfPdaGuest.onFlush()
         _note = tr("ps_rf_pda_msg_no_flush_api", "requestFarmFlush is not available on this manager.")
         return false
     end
-    local ok, res, reason = pcall(mgr.requestFarmFlush, mgr, farmId)
+    local ok, res, reason, summary = pcall(mgr.requestFarmFlush, mgr, farmId)
     if not ok then
         _note = string.format(tr("ps_rf_pda_msg_flush_error", "Flush failed: %s"), tostring(res))
         return false
@@ -1071,8 +1071,12 @@ function ProStaffRfPdaGuest.onFlush()
         if reason == "requested" then
             _note = tr("ps_rf_pda_msg_flush_requested", "Flush requested; the server settles it.")
         else
-            local treatedN = tonumber(q.treatedCount) or n
-            _note = string.format(tr("ps_rf_pda_msg_flush_done", "Flush done on %d field(s) for %s."), treatedN, formatMoney(q.totalCost))
+            -- The server's own summary when it came back with one: an unscouted field no product
+            -- controls is skipped after the scout, so the quote read before Run can overstate both.
+            local done = type(summary) == "table" and summary or {}
+            local treatedN = tonumber(done.treated) or tonumber(q.treatedCount) or n
+            local paid = tonumber(done.fee) or q.totalCost
+            _note = string.format(tr("ps_rf_pda_msg_flush_done", "Flush done on %d field(s) for %s."), treatedN, formatMoney(paid))
         end
         return true
     end

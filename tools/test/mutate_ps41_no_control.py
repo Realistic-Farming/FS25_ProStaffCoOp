@@ -42,7 +42,7 @@ MUTATIONS = [
   [("    if character ~= \"clear\" then\n        work = {}\n", "    if true then\n        work = {}\n", 1)],
   "the clear path skips and scouts too"),
  ("N08-empty-work-is-done", DF,
-  [("    if #work == 0 then return false, \"nocontrol\" end\n", "    if #work == 0 then return true, \"done\" end\n", 1)],
+  [("    if #work == 0 then return false, \"nocontrol\", summary end\n", "    if #work == 0 then return true, \"done\", summary end\n", 1)],
   "an all-uncontrollable flush reports done"),
  ("N09-quote-flag-off", DF,
   [("        local noControl = character ~= \"clear\" and self:_noProductControls(f.fieldId)\n", "        local noControl = false\n", 1)],
@@ -65,6 +65,15 @@ MUTATIONS = [
  ("N15-recommend-guard-dropped", DF,
   [("    return ok == true and type(report) == \"table\" and type(report.recommend) == \"table\"\n", "    return ok == true and type(report) == \"table\"\n", 1)],
   "an unscouted report (no recommend) is indexed"),
+ ("N16-summary-fee-ceiling", DF,
+  [("    local summary = { treated = #work, skipped = #skipped, fee = total }\n", "    local summary = { treated = #work, skipped = #skipped, fee = ceiling }\n", 1)],
+  "the summary names the quoted ceiling and not the fee booked"),
+ ("N17-summary-not-returned", DF,
+  [("    return results[2], results[3], results[4]\n", "    return results[2], results[3]\n", 1)],
+  "the entry drops the summary, so a note falls back to the quote"),
+ ("N18-summary-skipped-zero", DF,
+  [("    local summary = { treated = #work, skipped = #skipped, fee = total }\n", "    local summary = { treated = #work, skipped = 0, fee = total }\n", 1)],
+  "the summary hides the skipped fields"),
 ]
 
 

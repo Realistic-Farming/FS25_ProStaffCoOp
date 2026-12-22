@@ -110,11 +110,18 @@ end
 
 local function setSpine(p, d) preset, dial = p, d end
 
+-- the summary the flush hands back: treated / skipped / fee actually booked
+local function fmtSum(s)
+  if type(s) ~= "table" then return "nil" end
+  return tostring(s.treated) .. "/" .. tostring(s.skipped) .. "/" .. tostring(s.fee)
+end
+
 -- ---- the treat path: a field no product controls gets no pass and no fee ----
 setSpine("realistic", 1.5)
 reset()
-local ok, reason = m:_doFarmFlush(1)
+local ok, reason, sum = m:_doFarmFlush(1)
 T.eq("N1 flush with one controllable and one uncontrollable field is ok", tostring(ok) .. "/" .. tostring(reason), "true/done")
+T.eq("N1b the summary names what was done: 1 treated, 1 skipped, 1368 booked", fmtSum(sum), "1/1/1368")
 T.eq("N2 only the controllable field gets a pass", #applied, 1)
 T.eq("N3 that pass is field 101 with the reported product", applied[1].fieldId .. "/" .. applied[1].chemId, "101/TEBUCONAZOLE")
 T.eq("N4 the pass is not charged by SF", applied[1].opts.charge, false)
@@ -127,8 +134,9 @@ T.eq("N9 the guard is released", m.flushGuard[1], nil)
 -- every diseased field uncontrollable: nothing to pay for, nothing to run
 reset()
 fieldData[101].activeDisease = "ergot"
-ok, reason = m:_doFarmFlush(1)
+ok, reason, sum = m:_doFarmFlush(1)
 T.eq("N10 all fields uncontrollable: the flush reports nocontrol", tostring(ok) .. "/" .. tostring(reason), "false/nocontrol")
+T.eq("N10b the summary: 0 treated, 2 skipped, nothing booked", fmtSum(sum), "0/2/0")
 T.eq("N11 no pass is run", #applied, 0)
 T.eq("N12 no fee is booked", #debits, 0)
 T.eq("N13 the fields were still scouted", #scoutLog, 2)
@@ -136,8 +144,9 @@ T.eq("N13 the fields were still scouted", #scoutLog, 2)
 -- the entry a player's button reaches on the server or in single player
 reset()
 fieldData[101].activeDisease = "ergot"
-ok, reason = m:requestFarmFlush(1)
+ok, reason, sum = m:requestFarmFlush(1)
 T.eq("N14 requestFarmFlush returns the same answer", tostring(ok) .. "/" .. tostring(reason), "false/nocontrol")
+T.eq("N14b and the same summary (the note a player reads is built from it)", fmtSum(sum), "0/2/0")
 
 -- three fields, two uncontrollable
 reset()
@@ -219,8 +228,9 @@ fieldData[103].discovered = true
 q = m:diseaseFlushQuote(1)
 T.eq("C1 clear quote: the uncontrollable field is not flagged", tostring(q.fields[2].noControl), "false")
 T.eq("C2 clear quote: full fee (146 + 98)", q.totalCost, 244)
-ok, reason = m:_doFarmFlush(1)
+ok, reason, sum = m:_doFarmFlush(1)
 T.eq("C3 clear flush ok", tostring(ok) .. "/" .. tostring(reason), "true/done")
+T.eq("C3b clear summary: 2 treated, none skipped, 244 booked", fmtSum(sum), "2/0/244")
 T.eq("C4 both fields cleared", #cleared, 2)
 T.eq("C5 the full clear fee is booked", debits[1] and debits[1].amount, -244)
 T.eq("C6 the clear path scouts nothing (as before)", #scoutLog, 0)

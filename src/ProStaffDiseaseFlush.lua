@@ -148,7 +148,7 @@ function ProStaffManager:_doFarmFlush(farmId)
         PSLogger.warning("Flush failed for farm %d: %s", farmId, tostring(results[2]))
         return false, "error"
     end
-    return results[2], results[3]
+    return results[2], results[3], results[4]
 end
 
 --- The actual flush work, run with the per-farm guard held.
@@ -211,8 +211,11 @@ function ProStaffManager:_flushLocked(farmId)
 
     PSLogger.info("Farm %d disease flush: %s, %d field(s), %d skipped (no product controls), C5 fee %d (mult %.2f)",
         farmId, character, #work, #skipped, total, mult)
-    if #work == 0 then return false, "nocontrol" end
-    return true, "done"
+    -- The third value is what was really done, so a caller's note names the fields and the money
+    -- settled and not the quote it read before the scout.
+    local summary = { treated = #work, skipped = #skipped, fee = total }
+    if #work == 0 then return false, "nocontrol", summary end
+    return true, "done", summary
 end
 
 --- Admin hard-clear wrapper (server-only): the difficulty-gated, fee-free admin
