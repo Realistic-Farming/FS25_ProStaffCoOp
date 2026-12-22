@@ -16,11 +16,17 @@ DF = os.path.join(ROOT, "src", "ProStaffDiseaseFlush.lua")
 BAR = "ps_server_switch_test.lua"
 
 FLUSH = ('    -- The server\'s own switch: a client\'s copy of the setting is its default.\n'
-         '    if not self.settings.enabled then return false, "disabled" end\n')
-CLEAR = ('function ProStaffManager:_doAdminClear(farmId)\n'
-         '    if not self:_isServer() then return false, "server_only" end\n'
-         '    if not self.settings.enabled then return false, "disabled" end\n')
-CLEAR_HEAD = CLEAR.rsplit("    if not self.settings", 1)[0]
+         '    if not self.settings.enabled then\n'
+         '        PSLogger.info("Flush refused for farm %s: the Co-Op is switched off", tostring(farmId))\n'
+         '        return false, "disabled"\n'
+         '    end\n')
+CLEAR_HEAD = ('function ProStaffManager:_doAdminClear(farmId)\n'
+              '    if not self:_isServer() then return false, "server_only" end\n')
+CLEAR = (CLEAR_HEAD +
+         '    if not self.settings.enabled then\n'
+         '        PSLogger.info("Admin clear refused for farm %s: the Co-Op is switched off", tostring(farmId))\n'
+         '        return false, "disabled"\n'
+         '    end\n')
 GUARD = '    self.flushGuard[farmId] = true\n    local results = { pcall(function() return self:_flushLocked(farmId) end) }\n'
 ONACTION = '            self:_doFarmFlush(farmId)\n        end,\n'
 
@@ -35,7 +41,7 @@ MUTATIONS = [
  ("S9-clear-check-inverted", [(CLEAR, CLEAR.replace("if not self.settings.enabled", "if self.settings.enabled"))]),
  ("S10-flush-reads-another-switch", [(FLUSH, FLUSH.replace("self.settings.enabled", "self.settings.subscriptionFeeEnabled"))]),
  ("S11-flush-reads-the-default", [(FLUSH, FLUSH.replace("if not self.settings.enabled", "if not ProStaffManager.new().settings.enabled"))]),
- ("S8-flush-guard-left-set", [(FLUSH, FLUSH.replace('then return false, "disabled" end', 'then self.flushGuard[self:_resolveFarm(farmId)] = true return false, "disabled" end'))]),
+ ("S8-flush-guard-left-set", [(FLUSH, FLUSH.replace('        return false, "disabled"', '        self.flushGuard[self:_resolveFarm(farmId)] = true\n        return false, "disabled"'))]),
 ]
 
 

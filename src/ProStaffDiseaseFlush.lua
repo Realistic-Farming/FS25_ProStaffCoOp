@@ -137,7 +137,10 @@ end
 function ProStaffManager:_doFarmFlush(farmId)
     if not self:_isServer() then return false, "server_only" end
     -- The server's own switch: a client's copy of the setting is its default.
-    if not self.settings.enabled then return false, "disabled" end
+    if not self.settings.enabled then
+        PSLogger.info("Flush refused for farm %s: the Co-Op is switched off", tostring(farmId))
+        return false, "disabled"
+    end
     farmId = self:_resolveFarm(farmId)
     if self.flushGuard[farmId] then
         PSLogger.info("Flush skipped for farm %d: a flush is already running", farmId)
@@ -226,7 +229,10 @@ end
 ---@return boolean ok, string reason
 function ProStaffManager:_doAdminClear(farmId)
     if not self:_isServer() then return false, "server_only" end
-    if not self.settings.enabled then return false, "disabled" end
+    if not self.settings.enabled then
+        PSLogger.info("Admin clear refused for farm %s: the Co-Op is switched off", tostring(farmId))
+        return false, "disabled"
+    end
     farmId = self:_resolveFarm(farmId)
     if not self:_flushClearAllowed() then
         PSLogger.info("Admin clear denied for farm %d: the hard-clear is easy-preset only", farmId)
