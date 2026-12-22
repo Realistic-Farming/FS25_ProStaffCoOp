@@ -48,6 +48,13 @@
 - [x] Double pay (decision 5 on #36): the last settled day and month length of the fee and of the rebate are saved (own file and StateLedger record); a settle pays only the months since, so a Time Guard installed later cannot pay months the calendar paid. A changed days per month counts one month. Rows J0 to J16, mutants M19 to M32. Known limit: a save made before this change holds no saved month, so a Time Guard installed on it after the fallback paid months is not guarded for its first settle (the fallback is new in this change, so no released save has such months).
 - [ ] Not in this change: the rebate size and payback (balance), settings not saved (PS-T1), inert perks.
 
+## 2026-12-11: admin settings and membership in the own save (D1, D2)
+
+- [x] `_serializeSettings` / `_applySettings`; ledger module `ProStaffCoOp_Settings`; `<settings>` in the own file; `membershipActive` in the own file. Bar `ps_own_file_test.lua`; battery `tools/test/mutate_ps_own_file.py`.
+- [~] In game (owed): set Level Base Cost to 500, save, reload, with and without StateLedger.
+- [ ] Gap: a client does not receive the settings (the hub never calls `onChange` for a selfPersisted module there).
+- [ ] Gap: the own file is skipped while StateLedger is present (the migration rule), so removing StateLedger still loses it.
+
 ## 2026-12-22: the disease flush and a disease no product controls (#41)
 
 - [x] `src/ProStaffDiseaseFlush.lua`: `_noProductControls` and `_sfScout`; `_flushLocked` scouts first on the treat path and drops the fields no product controls before the fee; quote fields carry `noControl`, the quote a `treatedCount`. `_doFarmFlush` returns a third value `{ treated, skipped, fee }`; `src/ui/ProStaffRfPdaGuest.lua` maps the `nocontrol` result and builds its note from that summary. Key `ps_rf_pda_msg_flush_nocontrol` in the 26 translation files. Bar `PS-41-flush_no_control_test.lua`; battery `tools/test/mutate_ps41_no_control.py`.

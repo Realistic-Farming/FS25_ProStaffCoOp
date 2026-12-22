@@ -47,6 +47,12 @@
 - [x] Decided on #36 (2026-12-15): Time Guard stays a soft dependency with this fallback, no first-period skip, a changed days per month counts one month, and the last settled month is saved so a later-installed Time Guard cannot pay months twice.
 - [ ] Stays with the economy baseline: the rebate amount and level prices.
 
+## 2026-12-11: the own save keeps the admin settings and farm membership (persistence inventory D1, D2)
+
+- [x] The five admin settings are saved: a `<settings>` element in the own file and a StateLedger module `ProStaffCoOp_Settings` (the farm payload keeps its shape). Out-of-range values load at the limit; a save with none loads the defaults. The hub shows the loaded value (`read`). A Co-Op that is switched off charges no agronomy fee and sells no level on the server.
+- [x] The own file now carries `membershipActive`, as the ledger block does.
+- [ ] Not in this change: a client still runs with the default settings (prices shown on a client come from the default), and the own file is still written only without StateLedger.
+
 ## 2026-12-22: the disease flush skips a field no product controls (#41)
 
 - [x] On the treat path the flush scouts each diseased field first, then runs no pass and books no fee for a field whose scout report says no product controls the disease (Soil Fertilizer's `recommend.noControl`, #1261: lucerne verticillium wilt and ergot today). The fund check still covers every diseased field and still comes before the scout. The easy-preset clear path is unchanged. An older Soil Fertilizer has no flag, and an unscouted or raising report reads as "a product controls it", so the flush behaves as before.
