@@ -53,3 +53,9 @@
 - [x] `src/ProStaffDiseaseFlush.lua`: `_noProductControls` and `_sfScout`; `_flushLocked` scouts first on the treat path and drops the fields no product controls before the fee; quote fields carry `noControl`, the quote a `treatedCount`. `_doFarmFlush` returns a third value `{ treated, skipped, fee }`; `src/ui/ProStaffRfPdaGuest.lua` maps the `nocontrol` result and builds its note from that summary. Key `ps_rf_pda_msg_flush_nocontrol` in the 26 translation files. Bar `PS-41-flush_no_control_test.lua`; battery `tools/test/mutate_ps41_no_control.py`.
 - [~] In game (owed): TESTING row.
 - [ ] Not in this change: telling a dedicated server client, real translations of the new line.
+
+## 2026-12-22: the server checks the Co-Op switch for a flush and a clear
+
+- [x] `src/ProStaffDiseaseFlush.lua`: `_doFarmFlush` and `_doAdminClear` return `disabled` when `settings.enabled` is false. Bar `ps_server_switch_test.lua`; battery `tools/test/mutate_ps_server_switch.py`.
+- [~] In game (owed): TESTING row, with a real joined client.
+- [ ] Not in this change: a joined client still shows the Co-Op as on and is not told that the server refused.
