@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Behandeling mislukt: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Geweigerd: onvoldoende geld voor de offerte van de behandeling." />
         <text name="ps_rf_pda_msg_flush_none" text="Geen zieke velden; niets te behandelen." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Behandeling aangevraagd; de server rekent die af." />
         <text name="ps_rf_pda_msg_funds" text="Geweigerd: onvoldoende geld voor %s." />
         <text name="ps_rf_pda_msg_inactive" text="Lidmaatschap inactief; niets te kopen." />

@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="A kezelés sikertelen: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Elutasítva: nincs elég pénz a kezelés árajánlatára." />
         <text name="ps_rf_pda_msg_flush_none" text="Nincs beteg tábla; nincs mit kezelni." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Kezelés kérve; a szerver számolja el." />
         <text name="ps_rf_pda_msg_funds" text="Elutasítva: nincs elég pénz erre: %s." />
         <text name="ps_rf_pda_msg_inactive" text="A tagság inaktív; nincs mit venni." />
