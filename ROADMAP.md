@@ -52,3 +52,9 @@
 - [x] The five admin settings are saved: a `<settings>` element in the own file and a StateLedger module `ProStaffCoOp_Settings` (the farm payload keeps its shape). Out-of-range values load at the limit; a save with none loads the defaults. The hub shows the loaded value (`read`). A Co-Op that is switched off charges no agronomy fee and sells no level on the server.
 - [x] The own file now carries `membershipActive`, as the ledger block does.
 - [ ] Not in this change: a client still runs with the default settings (prices shown on a client come from the default), and the own file is still written only without StateLedger.
+
+## 2026-12-22: the disease flush skips a field no product controls (#41)
+
+- [x] On the treat path the flush scouts each diseased field first, then runs no pass and books no fee for a field whose scout report says no product controls the disease (Soil Fertilizer's `recommend.noControl`, #1261: lucerne verticillium wilt and ergot today). The fund check still covers every diseased field and still comes before the scout. The easy-preset clear path is unchanged. An older Soil Fertilizer has no flag, and an unscouted or raising report reads as "a product controls it", so the flush behaves as before.
+- [x] `diseaseFlushQuote` marks a scouted field of that kind (`noControl`, no fee, no product, and a `treatedCount`). The Run button's note names the fields treated and the money actually booked (the flush hands back a summary, so a field skipped after the scout is not counted or priced), and reads "No product controls this: rotate" when nothing could be treated (single player and host).
+- [ ] Not in this change: telling a dedicated server client that a field was skipped (it sees "Flush requested"; the server logs the skip), and real translations of the new line (the non-English files carry the English text with the placeholder marker).

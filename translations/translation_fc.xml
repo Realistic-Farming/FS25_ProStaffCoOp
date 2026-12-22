@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Échec du traitement : %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Refusé : fonds insuffisants pour le devis du traitement." />
         <text name="ps_rf_pda_msg_flush_none" text="Aucun champ malade ; rien à traiter." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Traitement demandé ; le serveur le règle." />
         <text name="ps_rf_pda_msg_funds" text="Refusé : fonds insuffisants pour %s." />
         <text name="ps_rf_pda_msg_inactive" text="Adhésion inactive ; rien à acheter." />

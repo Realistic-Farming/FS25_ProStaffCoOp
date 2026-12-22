@@ -54,3 +54,9 @@
 - [~] In game (owed): set Level Base Cost to 500, save, reload, with and without StateLedger.
 - [ ] Gap: a client does not receive the settings (the hub never calls `onChange` for a selfPersisted module there).
 - [ ] Gap: the own file is skipped while StateLedger is present (the migration rule), so removing StateLedger still loses it.
+
+## 2026-12-22: the disease flush and a disease no product controls (#41)
+
+- [x] `src/ProStaffDiseaseFlush.lua`: `_noProductControls` and `_sfScout`; `_flushLocked` scouts first on the treat path and drops the fields no product controls before the fee; quote fields carry `noControl`, the quote a `treatedCount`. `_doFarmFlush` returns a third value `{ treated, skipped, fee }`; `src/ui/ProStaffRfPdaGuest.lua` maps the `nocontrol` result and builds its note from that summary. Key `ps_rf_pda_msg_flush_nocontrol` in the 26 translation files. Bar `PS-41-flush_no_control_test.lua`; battery `tools/test/mutate_ps41_no_control.py`.
+- [~] In game (owed): TESTING row.
+- [ ] Not in this change: telling a dedicated server client, real translations of the new line.

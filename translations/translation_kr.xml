@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="처리 실패: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="거부됨: 처리 견적을 낼 자금이 부족합니다." />
         <text name="ps_rf_pda_msg_flush_none" text="병든 밭이 없습니다. 처리할 것이 없습니다." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="처리를 요청했습니다. 서버가 정산합니다." />
         <text name="ps_rf_pda_msg_funds" text="거부됨: %s에 필요한 자금이 부족합니다." />
         <text name="ps_rf_pda_msg_inactive" text="회원 자격이 비활성입니다. 구매할 것이 없습니다." />
