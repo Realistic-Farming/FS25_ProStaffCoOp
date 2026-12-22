@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Лечение не удалось: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Отказано: недостаточно средств для сметы на лечение." />
         <text name="ps_rf_pda_msg_flush_none" text="Нет больных полей; лечить нечего." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Лечение запрошено; сервер проведёт расчёт." />
         <text name="ps_rf_pda_msg_funds" text="Отказано: недостаточно средств для %s." />
         <text name="ps_rf_pda_msg_inactive" text="Членство неактивно; покупать нечего." />

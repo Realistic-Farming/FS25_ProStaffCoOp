@@ -63,6 +63,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Flush failed: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Denied: insufficient funds for the flush quote." />
         <text name="ps_rf_pda_msg_flush_none" text="No diseased fields; nothing to flush." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Flush requested; the server settles it." />
         <text name="ps_rf_pda_msg_funds" text="Denied: insufficient funds for %s." />
         <text name="ps_rf_pda_msg_inactive" text="Membership inactive; nothing to buy." />

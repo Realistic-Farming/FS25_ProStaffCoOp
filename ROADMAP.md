@@ -46,3 +46,9 @@
 - [x] With no Time Guard the monthly agronomy fee and the L14 fleet rebate settle from the game's own PERIOD_CHANGED message, one settle per game month crossed. A Time Guard that arrives later takes over. `proStaffStatus` shows `clock=timeguard|calendar`.
 - [x] Decided on #36 (2026-12-15): Time Guard stays a soft dependency with this fallback, no first-period skip, a changed days per month counts one month, and the last settled month is saved so a later-installed Time Guard cannot pay months twice.
 - [ ] Stays with the economy baseline: the rebate amount and level prices.
+
+## 2026-12-22: the disease flush skips a field no product controls (#41)
+
+- [x] On the treat path the flush scouts each diseased field first, then runs no pass and books no fee for a field whose scout report says no product controls the disease (Soil Fertilizer's `recommend.noControl`, #1261: lucerne verticillium wilt and ergot today). The fund check still covers every diseased field and still comes before the scout. The easy-preset clear path is unchanged. An older Soil Fertilizer has no flag, and an unscouted or raising report reads as "a product controls it", so the flush behaves as before.
+- [x] `diseaseFlushQuote` marks a scouted field of that kind (`noControl`, no fee, no product, and a `treatedCount`). The Run button's note reads "No product controls this: rotate" when nothing could be treated (single player and host).
+- [ ] Not in this change: telling a dedicated server client that a field was skipped (it sees "Flush requested"; the server logs the skip), and real translations of the new line (the non-English files carry the English text with the placeholder marker).

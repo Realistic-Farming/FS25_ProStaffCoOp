@@ -1071,7 +1071,8 @@ function ProStaffRfPdaGuest.onFlush()
         if reason == "requested" then
             _note = tr("ps_rf_pda_msg_flush_requested", "Flush requested; the server settles it.")
         else
-            _note = string.format(tr("ps_rf_pda_msg_flush_done", "Flush done on %d field(s) for %s."), n, formatMoney(q.totalCost))
+            local treatedN = tonumber(q.treatedCount) or n
+            _note = string.format(tr("ps_rf_pda_msg_flush_done", "Flush done on %d field(s) for %s."), treatedN, formatMoney(q.totalCost))
         end
         return true
     end
@@ -1080,6 +1081,7 @@ function ProStaffRfPdaGuest.onFlush()
         funds = tr("ps_rf_pda_msg_flush_funds", "Denied: insufficient funds for the flush quote."),
         busy = tr("ps_rf_pda_msg_flush_busy", "A flush is already running for this farm."),
         none = tr("ps_rf_pda_msg_flush_none", "No diseased fields; nothing to flush."),
+        nocontrol = tr("ps_rf_pda_msg_flush_nocontrol", "No product controls this: rotate"),
         no_network = tr("ps_rf_pda_msg_no_network", "Denied: no NetworkSync on this client, so the request cannot reach the server."),
     }
     _note = denied[reason] or string.format(tr("ps_rf_pda_msg_flush_denied", "Flush denied (%s)."), reason)

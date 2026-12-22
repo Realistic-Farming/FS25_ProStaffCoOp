@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Behandlingen misslyckades: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Nekad: otillräckliga medel för offerten." />
         <text name="ps_rf_pda_msg_flush_none" text="Inga sjuka fält; inget att behandla." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Behandling begärd; servern avräknar den." />
         <text name="ps_rf_pda_msg_funds" text="Nekad: otillräckliga medel för %s." />
         <text name="ps_rf_pda_msg_inactive" text="Medlemskapet är inaktivt; inget att köpa." />

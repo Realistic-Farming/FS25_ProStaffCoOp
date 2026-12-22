@@ -97,15 +97,22 @@ function ProStaffManager:diseaseFlushQuote(farmId)
     local mult = self:_economyHatchMultiplier()
     local fields = {}
     local total = 0
+    local treated = 0
     for _, f in ipairs(self:_farmDiseaseReport(farmId)) do
-        local fee = self:_flushFee(f.pressure, mult)
+        -- A field no product controls is neither treated nor billed on the treat path (the
+        -- clear path hard-clears whatever the disease is). Only a scouted field names its
+        -- recommendation, so an unscouted one is quoted in full and settled after the scout.
+        local noControl = character ~= "clear" and self:_noProductControls(f.fieldId)
+        local fee = noControl and 0 or self:_flushFee(f.pressure, mult)
         total = total + fee
+        if not noControl then treated = treated + 1 end
         fields[#fields + 1] = {
             fieldId = f.fieldId,
             pressure = f.pressure,
             diseaseId = f.diseaseId,
-            chemId = self:_chemFor(f.fieldId),
+            chemId = (not noControl) and self:_chemFor(f.fieldId) or nil,
             fee = fee,
+            noControl = noControl,
         }
     end
     return {
@@ -114,6 +121,7 @@ function ProStaffManager:diseaseFlushQuote(farmId)
         clearAllowed = self:_flushClearAllowed(),
         fields = fields,
         diseasedCount = #fields,
+        treatedCount = treated,
         totalCost = total,
     }
 end
@@ -150,15 +158,40 @@ function ProStaffManager:_flushLocked(farmId)
     local fields = self:_farmDiseaseReport(farmId)
     if #fields == 0 then return false, "none" end
 
-    local total = 0
+    local ceiling = 0
     for _, f in ipairs(fields) do
-        total = total + self:_flushFee(f.pressure, mult)
+        ceiling = ceiling + self:_flushFee(f.pressure, mult)
     end
 
-    -- Fund-check like any ProStaff purchase; the flush is a service the farm buys.
-    if not self:_farmHasFunds(farmId, total) then
-        PSLogger.info("Flush denied for farm %d: C5 fee %d exceeds balance", farmId, total)
+    -- Fund-check like any ProStaff purchase; the flush is a service the farm buys. The check
+    -- is against every diseased field, the most the flush can cost.
+    if not self:_farmHasFunds(farmId, ceiling) then
+        PSLogger.info("Flush denied for farm %d: C5 fee %d exceeds balance", farmId, ceiling)
         return false, "funds"
+    end
+
+    -- On the treat path the scout (the paid reveal) comes first: it is what lets SF name the
+    -- product for each field, and so which fields no product controls (SF #1261). Those get no
+    -- pass and no fee. The clear path hard-clears every field whatever the disease is.
+    local work = fields
+    local skipped = {}
+    if character ~= "clear" then
+        work = {}
+        for _, f in ipairs(fields) do
+            self:_sfScout(f.fieldId, farmId)
+            if self:_noProductControls(f.fieldId) then
+                skipped[#skipped + 1] = f
+                PSLogger.info("Farm %d field %d: no product controls %s: rotate (no pass, no fee)",
+                    farmId, f.fieldId, tostring(f.diseaseId))
+            else
+                work[#work + 1] = f
+            end
+        end
+    end
+
+    local total = 0
+    for _, f in ipairs(work) do
+        total = total + self:_flushFee(f.pressure, mult)
     end
 
     -- Book the fee up front (pay per treatment; the fee itself is the anti-abuse).
@@ -167,17 +200,18 @@ function ProStaffManager:_flushLocked(farmId)
     end
 
     if character == "clear" then
-        for _, f in ipairs(fields) do
+        for _, f in ipairs(work) do
             self:_sfDebugClear(f.fieldId)
         end
     else
-        for _, f in ipairs(fields) do
-            self:_sfTreat(f.fieldId, farmId)
+        for _, f in ipairs(work) do
+            self:_sfTreat(f.fieldId, farmId, true)
         end
     end
 
-    PSLogger.info("Farm %d disease flush: %s, %d field(s), C5 fee %d (mult %.2f)",
-        farmId, character, #fields, total, mult)
+    PSLogger.info("Farm %d disease flush: %s, %d field(s), %d skipped (no product controls), C5 fee %d (mult %.2f)",
+        farmId, character, #work, #skipped, total, mult)
+    if #work == 0 then return false, "nocontrol" end
     return true, "done"
 end
 
@@ -371,6 +405,32 @@ function ProStaffManager:_chemFor(fieldId, soil)
     return ProStaffConstants.DISEASE_FLUSH.FALLBACK_CHEM
 end
 
+--- Reveal a field's infection through SF's scout (the Co-Op report path), naming the acting
+--- farm. A pcall: an older SF or a refused scout just leaves the field unrevealed.
+---@param fieldId number
+---@param farmId number
+function ProStaffManager:_sfScout(fieldId, farmId)
+    local soil = self:_sfSystem()
+    if soil ~= nil and type(soil.scoutField) == "function" then
+        pcall(soil.scoutField, soil, fieldId, farmId)
+    end
+end
+
+--- True when SF's report for the field says no product controls its disease
+--- (recommend.noControl, SoilFertilizer #1261). An older SF has no such flag and an
+--- unscouted field carries no recommendation, so both read false and the flush behaves
+--- as it always did.
+---@param fieldId number
+---@param soil table|nil
+---@return boolean
+function ProStaffManager:_noProductControls(fieldId, soil)
+    soil = soil or self:_sfSystem()
+    if soil == nil or type(soil.getScoutReport) ~= "function" then return false end
+    local ok, report = pcall(soil.getScoutReport, soil, fieldId)
+    return ok == true and type(report) == "table" and type(report.recommend) == "table"
+        and report.recommend.noControl == true
+end
+
 --- The grounded TREAT: scout (the Co-Op report reveals the infection, a designed
 --- ProStaff reveal path) then applyNamedFungicide with charge=false so SF never
 --- bills its own per-hectare chem price. Server-only wrapper.
@@ -383,11 +443,11 @@ end
 ---@param fieldId number
 ---@param farmId number
 ---@return boolean ok
-function ProStaffManager:_sfTreat(fieldId, farmId)
+function ProStaffManager:_sfTreat(fieldId, farmId, scouted)
     local soil = self:_sfSystem()
     if soil == nil or type(soil.applyNamedFungicide) ~= "function" then return false end
-    if type(soil.scoutField) == "function" then
-        pcall(soil.scoutField, soil, fieldId, farmId)
+    if scouted ~= true then
+        self:_sfScout(fieldId, farmId)
     end
     local chemId = self:_chemFor(fieldId, soil)
     local ok, applyOk = pcall(soil.applyNamedFungicide, soil, fieldId, chemId, {
