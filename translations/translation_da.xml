@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Behandlingen mislykkedes: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Afvist: ikke nok penge til tilbuddet på behandlingen." />
         <text name="ps_rf_pda_msg_flush_none" text="Ingen syge marker; intet at behandle." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Behandling anmodet; serveren afregner den." />
         <text name="ps_rf_pda_msg_funds" text="Afvist: ikke nok penge til %s." />
         <text name="ps_rf_pda_msg_inactive" text="Medlemskabet er inaktivt; intet at købe." />

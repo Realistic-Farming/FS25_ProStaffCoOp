@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Käsittely epäonnistui: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Hylätty: rahat eivät riitä käsittelyn tarjoukseen." />
         <text name="ps_rf_pda_msg_flush_none" text="Ei sairaita peltoja; ei käsiteltävää." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Käsittely pyydetty; palvelin selvittää sen." />
         <text name="ps_rf_pda_msg_funds" text="Hylätty: rahat eivät riitä: %s." />
         <text name="ps_rf_pda_msg_inactive" text="Jäsenyys ei ole aktiivinen; ei ostettavaa." />

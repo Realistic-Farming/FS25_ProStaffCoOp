@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="O tratamento falhou: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Negado: fundos insuficientes para o orçamento do tratamento." />
         <text name="ps_rf_pda_msg_flush_none" text="Nenhum campo doente; nada para tratar." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Tratamento solicitado; o servidor o liquida." />
         <text name="ps_rf_pda_msg_funds" text="Negado: fundos insuficientes para %s." />
         <text name="ps_rf_pda_msg_inactive" text="Associação inativa; nada para comprar." />

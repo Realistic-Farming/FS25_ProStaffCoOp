@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Xử lý thất bại: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Bị từ chối: không đủ tiền cho báo giá xử lý." />
         <text name="ps_rf_pda_msg_flush_none" text="Không có cánh đồng bị bệnh; không có gì để xử lý." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Đã yêu cầu xử lý; máy chủ sẽ quyết toán." />
         <text name="ps_rf_pda_msg_funds" text="Bị từ chối: không đủ tiền cho %s." />
         <text name="ps_rf_pda_msg_inactive" text="Tư cách thành viên không hoạt động; không có gì để mua." />

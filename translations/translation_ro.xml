@@ -64,6 +64,7 @@
         <text name="ps_rf_pda_msg_flush_error" text="Tratamentul a eșuat: %s" />
         <text name="ps_rf_pda_msg_flush_funds" text="Refuzat: fonduri insuficiente pentru oferta de tratament." />
         <text name="ps_rf_pda_msg_flush_none" text="Niciun câmp bolnav; nimic de tratat." />
+        <text name="ps_rf_pda_msg_flush_nocontrol" text="[EN] No product controls this: rotate" />
         <text name="ps_rf_pda_msg_flush_requested" text="Tratament solicitat; serverul îl decontează." />
         <text name="ps_rf_pda_msg_funds" text="Refuzat: fonduri insuficiente pentru %s." />
         <text name="ps_rf_pda_msg_inactive" text="Calitate de membru inactivă; nimic de cumpărat." />

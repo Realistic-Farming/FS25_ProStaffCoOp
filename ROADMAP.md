@@ -58,3 +58,9 @@
 - [x] `_settleAgronomyFee` and `_settleFleetRebate` read `_farmLevel(farmId)`, so a Co-Op switched off or a farm that left it pays no fee and gets no rebate. Bar `ps_settle_farm_level_test.lua`; battery `tools/test/mutate_ps_settle_level.py` (16 of 16 killed).
 - [~] In game (owed): TESTING row.
 - [ ] Not in this change: a console command with no farm on a dedicated server (PS-T5), level prices.
+
+## 2026-12-22: the disease flush skips a field no product controls (#41)
+
+- [x] On the treat path the flush scouts each diseased field first, then runs no pass and books no fee for a field whose scout report says no product controls the disease (Soil Fertilizer's `recommend.noControl`, #1261: lucerne verticillium wilt and ergot today). The fund check still covers every diseased field and still comes before the scout. The easy-preset clear path is unchanged. An older Soil Fertilizer has no flag, and an unscouted or raising report reads as "a product controls it", so the flush behaves as before.
+- [x] `diseaseFlushQuote` marks a scouted field of that kind (`noControl`, no fee, no product, and a `treatedCount`). The Run button's note names the fields treated and the money actually booked (the flush hands back a summary, so a field skipped after the scout is not counted or priced), and reads "No product controls this: rotate" when nothing could be treated (single player and host).
+- [ ] Not in this change: telling a dedicated server client that a field was skipped (it sees "Flush requested"; the server logs the skip), and real translations of the new line (the non-English files carry the English text with the placeholder marker).
